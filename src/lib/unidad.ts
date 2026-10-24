@@ -40,3 +40,127 @@ export const REM_LANDBERG_MIN_PX = 5;
 export function remLandberg(ancho: number, alto: number): number {
   return Math.max(REM_LANDBERG_MIN_PX, REM_LANDBERG_REF_PX * unidad(ancho, alto));
 }
+
+/**
+ * La columna del N3 (T40; `docs/1-PRODUCTO.md` § 7, 2026-10-08 y 2026-10-15): en toda pantalla más alta que ancha
+ * de hasta 1024 de ancho el mundo es una columna vertical, calcada de Landberg en celular. Acostado sigue la cinta.
+ */
+export const COLUMNA_HASTA_ANCHO = 1024;
+
+export function enColumna(ancho: number, alto: number): boolean {
+  return alto > ancho && ancho <= COLUMNA_HASTA_ANCHO;
+}
+
+/** Ancho máximo de la columna con sus márgenes: en tablet queda centrada, como un celular grande (autor, 2026-10-15). */
+export const COLUMNA_ANCHO_MAX = 640;
+
+/**
+ * 1 rem de la columna: el de Landberg en celular (ancho / 39: 10 px a 390), medido con el ancho de la columna. Bajo
+ * 360 la página se arma a 360, así que no baja de 9,23 px. Mide todo lo de la columna: márgenes, ranura, esquinas,
+ * títulos y HUD (que no baja de la letra mínima).
+ */
+export function remColumna(ancho: number): number {
+  return Math.min(ancho, COLUMNA_ANCHO_MAX) / 39;
+}
+
+/**
+ * El modo del home (T43; `docs/1-PRODUCTO.md` § 7, 2026-10-18). Cada modo arma el N1 distinto; acostado, el
+ * celular es un «computador» (la composición de escritorio, con el personaje de alto completo).
+ * - `celular`: parado y de menos de 600 de ancho. Columnas arriba, el personaje debajo, el botón «Contacto» solo con
+ *   la cara y las redes a las dos orillas.
+ * - `tablet`: parado, de 600 a 768. Columnas arriba y el personaje debajo, como un celular grande.
+ * - `tablet-grande`: parado, de 769 a 1024. La composición de escritorio con la letra más grande.
+ * - `ultraancho`: de 1920 en adelante y más ancho que 2:1. La composición de escritorio en un marco de 16:9 centrado.
+ * - `computador`: el resto, también el celular y la tablet acostados.
+ */
+export type ModoHome = 'celular' | 'tablet' | 'tablet-grande' | 'computador' | 'ultraancho';
+
+export const HOME_CELULAR_HASTA = 599;
+export const HOME_TABLET_HASTA = 768;
+export const HOME_TABLET_GRANDE_HASTA = 1024;
+export const HOME_ULTRAANCHO_DESDE = 1920;
+/** La proporción desde la que una pantalla es ultraancha, y la del marco donde se centra el home. */
+export const HOME_ULTRAANCHO_PROPORCION = 2;
+export const HOME_MARCO_PROPORCION = 16 / 9;
+
+export function modoHome(ancho: number, alto: number): ModoHome {
+  if (alto > ancho) {
+    if (ancho <= HOME_CELULAR_HASTA) return 'celular';
+    if (ancho <= HOME_TABLET_HASTA) return 'tablet';
+    if (ancho <= HOME_TABLET_GRANDE_HASTA) return 'tablet-grande';
+  }
+  if (ancho >= HOME_ULTRAANCHO_DESDE && ancho > HOME_ULTRAANCHO_PROPORCION * alto) return 'ultraancho';
+  return 'computador';
+}
+
+/** Ancho del home: la ventana, o en ultraancho el marco de 16:9 para su alto. */
+export function anchoHome(ancho: number, alto: number): number {
+  return modoHome(ancho, alto) === 'ultraancho' ? Math.round(alto * HOME_MARCO_PROPORCION) : ancho;
+}
+
+/** Cuánto crece la letra chica del home en la tablet grande parada (autor: «un poco más grande» que 1,35). */
+export const HOME_LETRA_TABLET_GRANDE = 1.55;
+/** Cuánto crecen los títulos de las columnas dentro del marco ultraancho (autor: «un poco más grandes»). */
+export const HOME_TITULOS_ULTRAANCHO = 1.2;
+
+/**
+ * El N4 en todas las pantallas (T42; `docs/1-PRODUCTO.md` § 7, 2026-10-18/19). Se apila (la foto arriba y los
+ * cristales debajo) en las mismas pantallas en que el N3 va en columna: `enColumna`. En el resto se arma como el
+ * computador, también el celular acostado.
+ */
+export function n4Apilado(ancho: number, alto: number): boolean {
+  return enColumna(ancho, alto);
+}
+
+/** El ancho de la composición del N4 a 1440 × 900, en rem de Landberg (1440 / 9,6). */
+export const N4_COMPOSICION_REM = 150;
+
+/**
+ * 1 rem del N4 en el armado de computador (2026-10-21): el de Landberg **sin el tope de 2560** de la unidad, para que
+ * en 4K la composición llene el alto. Hasta 2560 de ancho es igual a `remLandberg`; los demás niveles conservan el tope.
+ */
+export function remN4(ancho: number, alto: number): number {
+  return Math.max(REM_LANDBERG_MIN_PX, REM_LANDBERG_REF_PX * Math.min(ancho / UNIDAD_REF.ancho, alto / UNIDAD_REF.alto));
+}
+
+/**
+ * Cuánto se corre a la derecha la composición del N4 en el armado de computador para quedar centrada: lo que sobra
+ * a los lados cuando la pantalla es más ancha que la composición (150 rem del N4). 0 si no sobra.
+ */
+export function desplazamientoN4(ancho: number, alto: number): number {
+  if (n4Apilado(ancho, alto)) return 0;
+  return Math.max(0, (ancho - N4_COMPOSICION_REM * remN4(ancho, alto)) / 2);
+}
+
+/** Desde este ancho el N4 se abre a los lados (2026-10-21: todos los ultraanchos, el 4K y el 2560 × 1440). */
+export const N4_ABIERTO_DESDE = 2560;
+/** Entre estos dos anchos la apertura pasa de la del 4K a la del caso extremo (5120 × 1440). */
+export const N4_ABIERTO_GRADUAL = [3840, 5120] as const;
+
+/**
+ * El armado de computador del N4 abierto a los lados (2026-10-21, maquetas `d5` y `d6` de T42), en px y factores:
+ * - `columna`: cuánto se corren a la derecha la columna de los cristales (centro en `31,5 rem + columna`) y el título
+ *   (`9 rem + columna`). Bajo 2560 de ancho es `desplazamientoN4`; desde 2560, solo el 30 % de él.
+ * - `foto`: el factor del ancho de la foto (70 rem × foto; x sigue en `63 rem + desplazamientoN4`): 1 bajo 2560;
+ *   1,2 de 2560 a 3840 y sube parejo hasta 1,6 en 5120 o más.
+ * - `cristal`: el factor del ancho máximo del cristal (44 rem × cristal): 1 bajo 2560; 1,3 de 2560 a 3840 y baja
+ *   parejo hasta 1,1 en 5120 o más.
+ * En apilado: `{ columna: 0, foto: 1, cristal: 1 }`.
+ */
+export function aperturaN4(ancho: number, alto: number): { columna: number; foto: number; cristal: number } {
+  if (n4Apilado(ancho, alto)) return { columna: 0, foto: 1, cristal: 1 };
+  const d = desplazamientoN4(ancho, alto);
+  if (ancho < N4_ABIERTO_DESDE) return { columna: d, foto: 1, cristal: 1 };
+  const [de, a] = N4_ABIERTO_GRADUAL;
+  const t = Math.min(1, Math.max(0, (ancho - de) / (a - de)));
+  return { columna: 0.3 * d, foto: 1.2 + 0.4 * t, cristal: 1.3 - 0.2 * t };
+}
+
+/**
+ * La foto del N4 centrada en el alto de la pantalla (2026-10-21, maqueta `d4`): en el armado de computador, en toda
+ * pantalla más alta que 16:10 (las tablets acostadas) y desde 2560 de ancho. En el resto, arriba (y 6 rem), como hoy.
+ */
+export function fotoCentradaN4(ancho: number, alto: number): boolean {
+  if (n4Apilado(ancho, alto)) return false;
+  return alto / ancho > UNIDAD_REF.alto / UNIDAD_REF.ancho + 1e-6 || ancho >= N4_ABIERTO_DESDE;
+}

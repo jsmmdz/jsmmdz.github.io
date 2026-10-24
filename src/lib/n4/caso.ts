@@ -433,7 +433,9 @@ export class CasoN4 {
       return;
     }
     const rem = this.remPx();
-    ajustarTitulo(this.titulo, TITULO_ANCHO_REM * rem, TITULO_TAMANO_REM * rem);
+    // `tituloEscala` del caso (autor, 2026-10-16): sube el tope de alto, nunca el de ancho
+    const escala = Number(this.titulo.dataset.n4Escala) || 1;
+    ajustarTitulo(this.titulo, TITULO_ANCHO_REM * rem, TITULO_TAMANO_REM * rem * escala);
   };
 
   /** La entrada: título, «← Volver», anillo y cortinas, contados desde el clic que abrió el caso. */

@@ -4,7 +4,7 @@
  * semestre, de 1 a 4 imágenes de proyectos cada uno; cada capítulo ocupa 1,5 pantallas de scroll y cada imagen
  * tiene su parada (`lib/sobre-mi/historia.ts` las calcula y las publica en `data-sm-paradas-y`). El imán, los
  * botones, la rueda de dígitos, el círculo con la película en WebGL y el cierre con la inversión de la escena viven
- * en ese módulo y en `lib/three/sobre-mi/pelicula.ts`. Los textos son [EJEMPLO] (`data/sobre-mi.ts`).
+ * en ese módulo y en `lib/three/sobre-mi/pelicula.ts`. Los textos son de `data/sobre-mi.ts`.
  */
 import { sobreMi as datos } from '@/data/sobre-mi';
 import { aX } from '@/lib/sobre-mi/bloqueo';
@@ -145,7 +145,7 @@ const corona = Array.from({ length: FLORES_CORONA }, (_, i) => {
     </div>
 
     <!-- Lo que anuncia el lector de pantalla cuando cambia el semestre -->
-    <p class="sm-solo-lectores" data-sm="historia-vivo" aria-live="polite" aria-atomic="true">Semestre {primero.id}</p>
+    <p class="sm-solo-lectores" data-sm="historia-vivo" aria-live="polite" aria-atomic="true">Ciclo {primero.id}</p>
   </div>
 </div>
 

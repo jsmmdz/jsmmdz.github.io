@@ -44,6 +44,13 @@ const ds = datos.designSystem;
 const caraFuentes = (ds?.fuentes ?? [])
   .map((f, i) => `@font-face{font-family:"${familiaFuente(i)}";src:url("${conBase(f.archivo)}") format("woff2");font-display:swap}`)
   .join('');
+// La letra del título (autor, 2026-10-15): una fuente del design system (su índice) o un archivo propio
+const tf = datos.tituloFuente;
+const familiaTitulo = tf === undefined ? undefined : typeof tf === 'number' ? familiaFuente(tf) : 'n4-fuente-titulo';
+const caraTitulo =
+  tf !== undefined && typeof tf !== 'number'
+    ? `@font-face{font-family:"n4-fuente-titulo";src:url("${conBase(tf.archivo)}") format("woff2");font-display:swap}`
+    : '';
 ---
 
 <article
@@ -79,13 +86,15 @@ const caraFuentes = (ds?.fuentes ?? [])
 
   <!-- El título representativo (autor, 2026-10-15): el logo de la obra o la letra de su design system -->
   {datos.tituloLogo ? (
-    <h1 class="n4-titulo n4-titulo-logo"><img src={datos.tituloLogo.src} width={datos.tituloLogo.width} height={datos.tituloLogo.height} alt={datos.titulo} decoding="async" draggable="false" /></h1>
+    <h1 class="n4-titulo n4-titulo-logo" data-n4-escala={datos.tituloEscala} style={`--n4-titulo-escala: ${datos.tituloEscala ?? 1}`}><img src={datos.tituloLogo.src} width={datos.tituloLogo.width} height={datos.tituloLogo.height} alt={datos.titulo} decoding="async" draggable="false" /></h1>
   ) : (
     <h1
-      class:list={['n4-titulo', { 'n4-titulo-propio': datos.tituloFuente !== undefined }]}
-      style={datos.tituloFuente !== undefined ? `font-family: "${familiaFuente(datos.tituloFuente)}", var(--fuente-display)` : undefined}
+      class:list={['n4-titulo', { 'n4-titulo-propio': familiaTitulo }]}
+      data-n4-escala={datos.tituloEscala}
+      style={`--n4-titulo-escala: ${datos.tituloEscala ?? 1}${familiaTitulo ? `; font-family: "${familiaTitulo}", var(--fuente-display)` : ''}`}
     >{datos.titulo}</h1>
   )}
+  {caraTitulo && <style is:inline set:html={caraTitulo}></style>}
 
   <!-- La historia completa, en orden: con WebGL es transparente y su caja sigue a su cristal -->
   <ol class="n4-historia" data-n4-historia tabindex="-1" aria-label="Historia del caso">
@@ -878,7 +887,7 @@ const caraFuentes = (ds?.fuentes ?? [])
     #act-n4 .n4-titulo {
       left: 16px;
       right: 16px;
-      font-size: clamp(1.4rem, 6vw, 2.4rem);
+      font-size: calc(clamp(1.4rem, 6vw, 2.4rem) * var(--n4-titulo-escala, 1));
       overflow-wrap: break-word;
     }
 

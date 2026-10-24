@@ -118,10 +118,18 @@ export function esquemaProyecto<I extends z.ZodTypeAny, D extends z.ZodTypeAny =
       disciplina: disciplina ?? z.string(),
       titulo: z.string().trim().min(1, 'titulo es obligatorio'),
       // El título representativo de cada caso (autor, 2026-10-15), ambos opcionales: el logo de la obra en lugar de
-      // la letra (el `titulo` queda como su texto alternativo) o la fuente de su design system (el índice en
-      // `designSystem.fuentes`). Con logo no se mira la fuente.
+      // la letra (el `titulo` queda como su texto alternativo) o su fuente: el índice en `designSystem.fuentes` o,
+      // si el caso no expone design system, el archivo `.woff2` propio en public/. Con logo no se mira la fuente.
       tituloLogo: image().optional(),
-      tituloFuente: z.number().int().min(0).optional(),
+      tituloFuente: z
+        .union([
+          z.number().int().min(0),
+          z.object({ archivo: z.string().regex(ARCHIVO_FUENTE, 'tituloFuente: el archivo debe ser un .woff2 dentro de public/ (ruta relativa)') }),
+        ])
+        .optional(),
+      // Cuánto más grande que el tope de 4,5 rem va el título (autor, 2026-10-16): un logo o una letra de poca altura
+      // se ven chicos al tope. Sigue sin pasar del ancho de 44 rem.
+      tituloEscala: z.number().min(1).max(2).optional(),
       anio: z.coerce.number().int(),
       portada: image(),
       // Portada en video (opcional): ruta relativa a /media, MP4. La tarjeta del N3 la usa como textura
@@ -165,7 +173,7 @@ export function esquemaProyecto<I extends z.ZodTypeAny, D extends z.ZodTypeAny =
       galeria: z.boolean().optional(),
     })
     .superRefine((caso, ctx) => {
-      if (caso.tituloFuente !== undefined && caso.tituloFuente >= (caso.designSystem?.fuentes.length ?? 0)) {
+      if (typeof caso.tituloFuente === 'number' && caso.tituloFuente >= (caso.designSystem?.fuentes.length ?? 0)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tituloFuente'], message: 'tituloFuente: no hay esa fuente en designSystem.fuentes' });
       }
       const pasos = caso.historia;

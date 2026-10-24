@@ -283,7 +283,7 @@ export function iniciarHistoria(c: Contexto): Modulo {
     relevo(textoEl, cap.texto, 0, instantaneo);
     relevo(extraEl, cap.extra, 1, instantaneo);
     relevo(sabiasEl, cap.sabias, 2, instantaneo);
-    if (vivo) vivo.textContent = `Semestre ${cap.id}`;
+    if (vivo) vivo.textContent = `Ciclo ${cap.id}`;
     botonesAnios.forEach((b, i) => {
       if (i === nuevo) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
