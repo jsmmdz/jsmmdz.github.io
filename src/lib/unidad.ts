@@ -157,10 +157,9 @@ export function aperturaN4(ancho: number, alto: number): { columna: number; foto
 }
 
 /**
- * La foto del N4 centrada en el alto de la pantalla (2026-10-21, maqueta `d4`): en el armado de computador, en toda
- * pantalla más alta que 16:10 (las tablets acostadas) y desde 2560 de ancho. En el resto, arriba (y 6 rem), como hoy.
+ * La foto del N4 centrada en el alto de la pantalla: en todo el armado de computador (2026-10-24, maqueta `d7`; antes,
+ * solo en las más altas que 16:10 y desde 2560). En el apilado va arriba.
  */
 export function fotoCentradaN4(ancho: number, alto: number): boolean {
-  if (n4Apilado(ancho, alto)) return false;
-  return alto / ancho > UNIDAD_REF.alto / UNIDAD_REF.ancho + 1e-6 || ancho >= N4_ABIERTO_DESDE;
+  return !n4Apilado(ancho, alto);
 }

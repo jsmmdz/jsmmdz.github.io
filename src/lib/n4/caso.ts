@@ -25,13 +25,14 @@ import type { ConfigMundo, EstadoMundo, MundoN4 } from '@/lib/three/n4/mundo';
 import { Anillo } from './anillo';
 import { barrer, quitarBarrido } from './barrido';
 import { opacidadDelPaso } from './cristales';
-import { disposicion, TITULO_ANCHO_REM, TITULO_TAMANO_REM, type Disposicion } from './geometria';
+import { aperturaN4, desplazamientoN4, fotoCentradaN4, n4Apilado, remN4 } from '@/lib/unidad';
+import { armadoApilado, disposicion, type Disposicion } from './geometria';
 import { TIPOS_PASO, type PasoVista } from './historia';
-import { LARGO_DS, LARGO_GALERIA, posHistoria, presenciaDS, primerResultadoFinal, totalTramos, tramoDelPaso, tramosDeAnclas } from './design-system';
+import { LARGO_DS, LARGO_GALERIA, posHistoria, presenciaDS, primerResultadoFinal, tamanoTituloDSApilado, totalTramos, tramoDelPaso, tramosDeAnclas } from './design-system';
 import { estadoDelMedio } from './medios';
-import { N4_MEDIO } from './portada';
+import { N4_MEDIO, N4_TITULO, tituloN4 } from './portada';
 import { pasoEn, ScrollCaso } from './scroll';
-import { ajustarTitulo, fuenteDelTituloLista } from './titulo';
+import { ajustarTituloLogo, ajustarTituloRenglones, fuenteDelTituloLista } from './titulo';
 import { rectDelMedio } from './video';
 
 // La entrada, contada desde el clic que abrió el caso (K14 y ZK3): el título desde 0,44 s; «← Volver»
@@ -106,6 +107,8 @@ export class CasoN4 {
   private cajasGaleriaEscritas: string[] = [];
   private tamanoGaleria: { w: number; h: number } | null = null;
   private galeriaActiva = false;
+  /** `data-n4-sin-cristales` en el acto (solo lo pone una prueba): los cristales de la historia no se dibujan. */
+  private sinCristales = false;
   private tamanoFuentes: { w: number; h: number } | null = null;
   private readonly titulo: HTMLElement | null;
   /** Las fotos: la portada (medio −1) y la de cada paso, en ese orden. */
@@ -204,8 +207,9 @@ export class CasoN4 {
     return this.mq.matches;
   }
 
+  /** El caso se arma apilado (la foto arriba y los cristales debajo): parado y de hasta 1024 de ancho (T42). */
   get angosto(): boolean {
-    return window.innerWidth < N4_MEDIO.anchoMinEscritorioPx;
+    return n4Apilado(window.innerWidth, window.innerHeight);
   }
 
   /** La posición de la historia sin el tramo del design system (la foto y el paso activo salen de ella). */
@@ -362,18 +366,25 @@ export class CasoN4 {
   }
 
   /**
+   * ¿Otro cristal tapa este punto de la foto? Solo puede pasar en el armado de computador, y ahí la caja del cristal
+   * activo no toca la foto. Apilado, la foto va por encima de los cristales (T42): ninguno la tapa.
+   */
+  private tapa(x: number, y: number): boolean {
+    return !this.angosto && !!this.mundo?.cristalTapa(x, y, this.pasoEnlace);
+  }
+
+  /**
    * El clic en la foto del corto abre el video completo, igual que su enlace, salvo donde la tapa otro cristal a la
-   * vista (a 375 px el del paso anterior queda encima de la foto): ahí no abre nada (E1 de la auditoría final r4).
+   * vista (E1 de la auditoría final r4 de T38).
    */
   private alClicFoto = (ev: MouseEvent): void => {
-    if (this.mundo?.cristalTapa(ev.clientX, ev.clientY, this.pasoEnlace)) return;
+    if (this.tapa(ev.clientX, ev.clientY)) return;
     this.enlaceActivo?.click();
   };
 
   /** Donde otro cristal tapa la foto, el cursor no ofrece el clic. */
   private alRatonFoto = (ev: PointerEvent): void => {
-    const tapa = !!this.mundo?.cristalTapa(ev.clientX, ev.clientY, this.pasoEnlace);
-    this.clicFoto?.toggleAttribute('data-tapado', tapa);
+    this.clicFoto?.toggleAttribute('data-tapado', this.tapa(ev.clientX, ev.clientY));
   };
 
   /** ¿Se puede volar de regreso a la cinta? Con WebGL, sin movimiento reducido y si se llegó volando. */
@@ -391,7 +402,7 @@ export class CasoN4 {
     const act = this.act;
     this.iniciado = true;
     act.classList.add('n4-iniciado');
-    act.classList.toggle('n4-angosto', this.angosto);
+    this.aplicarArmado();
     // Si la pieza viene volando, el canvas ya está dibujándola: la foto HTML no puede taparla
     if (vueloIdaEnCurso()) act.classList.add('n4-con-webgl');
     this.tramoPrevio = this.scroll.tramo;
@@ -425,17 +436,26 @@ export class CasoN4 {
     );
   }
 
+  /** Cómo va el título de este caso (`tituloN4`): su `tituloEscala` (autor, 2026-10-16) y, si es logo, su proporción. */
+  private tituloDelCaso() {
+    const d = this.titulo?.dataset;
+    return tituloN4(Number(d?.n4LogoProporcion) || null, Number(d?.n4Escala) || 1);
+  }
+
   private ajustarTitulo = (): void => {
     if (!this.titulo) return;
     if (this.angosto) {
       // En angosto el título puede ocupar más de una línea: el CSS fija su tamaño
       this.titulo.style.removeProperty('font-size');
+      this.titulo.style.removeProperty('width');
       return;
     }
     const rem = this.remPx();
-    // `tituloEscala` del caso (autor, 2026-10-16): sube el tope de alto, nunca el de ancho
-    const escala = Number(this.titulo.dataset.n4Escala) || 1;
-    ajustarTitulo(this.titulo, TITULO_ANCHO_REM * rem, TITULO_TAMANO_REM * rem * escala);
+    // 2026-10-24: el tope × 1,6, el texto en hasta dos renglones y el logo hasta donde quepa (corriendo la foto)
+    const t = this.tituloDelCaso();
+    const proporcion = Number(this.titulo.dataset.n4LogoProporcion) || 0;
+    if (proporcion) ajustarTituloLogo(this.titulo, proporcion, N4_TITULO.altoLogoEm, t.anchoMaxRem * rem, t.tamanoMaxRem * rem);
+    else ajustarTituloRenglones(this.titulo, t.anchoMaxRem * rem, t.tamanoMaxRem * rem);
   };
 
   /** La entrada: título, «← Volver», anillo y cortinas, contados desde el clic que abrió el caso. */
@@ -536,6 +556,8 @@ export class CasoN4 {
     this.alfas.fondo = 1;
     this.fondoListo = true;
     this.fondoPorArrancar = false;
+    // Apilado, el texto del respaldo se centra bajo la foto (de tamaño fijo): la meseta se mide también sin mundo
+    this.medirMundo();
     this.aplicarRespaldoDom();
     const img = this.medios[0];
     if (!img || (img.complete && img.naturalWidth > 0)) {
@@ -551,6 +573,8 @@ export class CasoN4 {
     if (this.destruido) return;
     this.mundo = mundo;
     this.conWebgl = true;
+    // Con WebGL la opacidad de las secciones la manda el mundo: se quita la que dejó el respaldo mientras se esperaba
+    for (const seccion of [this.dsDom, this.galeriaDom]) seccion?.style.removeProperty('opacity');
     this.medirMundo();
     const vuelo = vueloIdaEnCurso();
     if (vuelo) {
@@ -591,7 +615,50 @@ export class CasoN4 {
     return disposicion(this.act.clientWidth || window.innerWidth, this.act.clientHeight || window.innerHeight, this.rectFoto());
   }
 
+  /**
+   * El armado de la ventana (T42): `data-n4-armado` («apilado» o «computador»), la clase `n4-angosto` que lo sigue y lo
+   * que el CSS lee de él. Apilado: la foto (su caja la calcula `armadoApilado`) y el tamaño del título del design
+   * system. Computador: el rem del N4 sin el tope de 2560 (`--rem-n4`, en la raíz), lo que se corre la composición para
+   * quedar centrada, lo que se corre la columna y cuánto crece la foto desde 2560, y su y si va centrada en el alto.
+   * Cambia al girar el celular o redimensionar, con el caso donde estaba.
+   */
+  private aplicarArmado(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const apilado = n4Apilado(w, h);
+    const act = this.act;
+    act.dataset.n4Armado = apilado ? 'apilado' : 'computador';
+    act.classList.toggle('n4-angosto', apilado);
+    const estilo = act.style;
+    const px = (v: number) => `${v.toFixed(2)}px`;
+    if (apilado) {
+      const { foto } = armadoApilado(act.clientWidth || w, act.clientHeight || h);
+      estilo.setProperty('--n4-foto-x', px(foto.x));
+      estilo.setProperty('--n4-foto-y', px(foto.y));
+      estilo.setProperty('--n4-foto-ancho', px(foto.width));
+      estilo.setProperty('--n4-ds-titulo', px(tamanoTituloDSApilado(act.clientWidth || w)));
+      for (const v of ['--n4-desp', '--n4-columna', '--n4-foto-k', '--n4-titulo-x', '--n4-foto-extra']) estilo.removeProperty(v);
+      document.documentElement.style.removeProperty('--rem-n4');
+    } else {
+      const rem = remN4(w, h);
+      const ap = aperturaN4(w, h);
+      document.documentElement.style.setProperty('--rem-n4', px(rem));
+      estilo.setProperty('--n4-desp', px(desplazamientoN4(w, h)));
+      estilo.setProperty('--n4-columna', px(ap.columna));
+      estilo.setProperty('--n4-foto-k', ap.foto.toFixed(4));
+      // Centrada en el alto en todo el computador (2026-10-24): su borde de arriba
+      if (fotoCentradaN4(w, h)) estilo.setProperty('--n4-foto-y', px((h - (N4_MEDIO.anchoRem * rem * ap.foto) / N4_MEDIO.proporcion) / 2));
+      else estilo.removeProperty('--n4-foto-y');
+      // El título que no cabe antes de la foto arranca en 3 rem y corre la foto (2026-10-24)
+      const t = this.tituloDelCaso();
+      estilo.setProperty('--n4-titulo-x', px(t.xRem * rem));
+      estilo.setProperty('--n4-foto-extra', px(t.corrimientoRem * rem));
+      for (const v of ['--n4-foto-x', '--n4-foto-ancho', '--n4-ds-titulo']) estilo.removeProperty(v);
+    }
+  }
+
   private medirMundo(): void {
+    this.aplicarArmado();
     const d = this.calcularDisposicion();
     // En angosto el título se centra en el espacio de debajo de la foto: el CSS lo lee de aquí
     if (d.angosto) this.act.style.setProperty('--n4-meseta-y', `${d.mesetaY.toFixed(1)}px`);
@@ -609,6 +676,7 @@ export class CasoN4 {
       reducido: this.reducido,
       alfaFondo: this.alfas.fondo,
       alfaCristales: this.alfas.cristales,
+      sinCristales: this.sinCristales,
       tiempo: this.tiempo,
       cuadro: this.cuadro,
       raton: { x: this.raton.x, y: this.raton.y },
@@ -643,6 +711,12 @@ export class CasoN4 {
     }
     this.publicar(false);
     const mundo = this.mundo;
+    // El gancho de las pruebas (T42): sin los cristales de la historia; el resto de la escena sigue igual
+    const sin = this.act.hasAttribute('data-n4-sin-cristales');
+    if (sin !== this.sinCristales) {
+      this.sinCristales = sin;
+      if (mundo) mundo.sucio = true;
+    }
     if (!mundo || this.esperandoRelevo || !mundo.medioListo) return;
     const animandose = mundo.animado && ahora - this.ultimoDibujo >= INTERVALO_ANIMADO_MS;
     if (cambio || mundo.sucio || this.volando || animandose) {
@@ -746,9 +820,16 @@ export class CasoN4 {
       const visibles = [...mundo.cajasPaleta, mundo.cajaFuentes].filter((c) => c.opacidad > 0);
       const alfa = visibles.length > 0 ? this.presenciaDS() : 0;
       const colores = mundo.cajasPaleta.filter((c) => c.opacidad > 0);
-      const x = colores.length ? Math.min(...colores.map((c) => c.x)) : 0;
-      const y = visibles.length ? Math.min(...visibles.map((c) => c.y)) : 0;
-      const v = alfa > 0 ? `${x.toFixed(1)}|${(y - 5 * this.remPx()).toFixed(1)}|${alfa.toFixed(3)}` : '';
+      const el0 = this.tituloDS;
+      // Entero en la pantalla (T42): ni pasa del borde de la derecha ni queda a la izquierda del margen
+      const margen = this.angosto ? 16 : 8;
+      const ancho = el0.offsetWidth;
+      const x0 = colores.length ? Math.min(...colores.map((c) => c.x)) : 0;
+      const x = Math.max(margen, Math.min(x0, window.innerWidth - margen - ancho));
+      const yMin = visibles.length ? Math.min(...visibles.map((c) => c.y)) : 0;
+      // Encima de lo de más arriba: a 5 rem en computador; apilado (rem de 16 px), su alto más 16 px
+      const y = this.angosto ? yMin - el0.offsetHeight - 16 : yMin - 5 * this.remPx();
+      const v = alfa > 0 ? `${x.toFixed(1)}|${y.toFixed(1)}|${alfa.toFixed(3)}` : '';
       if (v !== this.tituloDSEscrito) {
         this.tituloDSEscrito = v;
         const el = this.tituloDS;
@@ -843,7 +924,7 @@ export class CasoN4 {
    */
   private alRedimensionar = (): void => {
     if (this.destruido) return;
-    this.act.classList.toggle('n4-angosto', this.angosto);
+    this.aplicarArmado();
     this.scroll.reescalar(this.tramoPrevio);
     this.tramoPrevio = this.scroll.tramo;
     this.ajustarTitulo();
@@ -942,5 +1023,6 @@ export class CasoN4 {
     gsap.killTweensOf(objetivos);
     gsap.killTweensOf(this.alfas);
     if (this.opc.contenedor) delete this.opc.contenedor.dataset.vuelo;
+    document.documentElement.style.removeProperty('--rem-n4');
   }
 }

@@ -60,19 +60,10 @@ export interface DatosHome {
   materiales: { src: string };
 }
 
-// @deprecated: `home.tarjeta` ya no se dibuja en el home (la tarjeta «Trabajemos juntos» salió con Mr. BLACK).
-// Sigue aquí solo porque `N0Preloader.astro` la precarga (línea 37) y N0 es de T34, que la quita. Apunta al
-// misma miniatura del botón «Contacto» del home, así el preloader baja una imagen chica. Se marca con un
-// comentario y no con la etiqueta JSDoc: la etiqueta hace que `astro check` avise (hint) en N0, que no es de
-// esta tarea, y la compuerta `check` exige 0 hints.
-export interface DatosHomeHeredados {
-  tarjeta: Enlace & { miniatura: string; alt: string };
-}
-
 const POSTER = conMedia('home/personaje/personaje-home-poster.webp');
 const MINIATURA = conMedia('home/personaje/personaje-home-miniatura.webp');
 
-export const home: DatosHome & DatosHomeHeredados = {
+export const home: DatosHome = {
   nombre: 'JSMMDZ',
   rol: 'Creador digital',
   columnaIzquierda: {
@@ -96,16 +87,8 @@ export const home: DatosHome & DatosHomeHeredados = {
   sobreMi: { texto: 'Sobre mí', href: conBase('#sobre-mi') },
   linkedin: {
     texto: 'LinkedIn',
-    href: 'https://www.linkedin.com/in/junior-smith-mejia-mendez-003a81362/',
+    href: 'https://www.linkedin.com/in/jsmmdz/',
   },
   instagram: { texto: 'Instagram', href: 'https://www.instagram.com/jsmmdz/' },
   materiales: { src: conMedia('home/jsmmdz-materiales.mp4') },
-
-  // Heredado (@deprecated): lo precarga N0Preloader.astro hasta que T34 lo reemplace.
-  tarjeta: {
-    texto: '',
-    href: conBase('#contacto'),
-    miniatura: MINIATURA,
-    alt: '',
-  },
 };

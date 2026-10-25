@@ -252,7 +252,9 @@ export class ControladorN3 {
   abrirCaso(slug: string): boolean {
     if (this.mundo.volando) return true;
     const i = this.e.tarjetas.findIndex((t) => t.slug === slug);
-    const destino = rectPortadaN4(window.innerWidth, window.innerHeight);
+    // La foto del caso se corre si su título no cabe antes de ella (T42, 2026-10-24; lo trae la tarjeta)
+    const corrimiento = i < 0 ? 0 : Number(this.e.tarjetas[i].el.dataset.n4Corrimiento) || 0;
+    const destino = rectPortadaN4(window.innerWidth, window.innerHeight, corrimiento);
     if (i < 0 || !destino || this.e.reducido()) return false;
     this.slugEnVuelo = slug;
     this.indiceEnVuelo = i;

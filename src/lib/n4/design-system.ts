@@ -105,18 +105,36 @@ export const GIRO_COLOR: ReadonlyArray<readonly [number, number, number]> = [
 ];
 /** Giro de reposo del cristal de las tipografías. */
 export const GIRO_FUENTES: readonly [number, number, number] = [0.06, -0.12, -0.04];
-/** Centro del grupo de colores y del cristal de las tipografías, en fracciones del ancho (escritorio). */
+/** Centro del grupo de colores y del cristal de las tipografías, en fracciones del ancho de la composición (computador). */
 const X_PALETA = 0.27;
 const X_FUENTES = 0.73;
-/** En angosto: el grupo arriba y las tipografías abajo, en fracciones del alto. */
-const Y_PALETA_ANGOSTO = 0.3;
-const Y_FUENTES_ANGOSTO = 0.7;
 /** Cascada: cada cristal llega un poco después que el anterior, en fracciones del tramo. */
 const CASCADA = 0.06;
 /** Margen a los bordes de la ventana (px). */
 const MARGEN_PX = 16;
 /** Cuánto más ancha que el cristal puede ser su caja proyectada al girar. */
 const CRECE_AL_GIRAR = 1.16;
+
+// ---------- El armado apilado (T42) ----------
+
+/** El título «Design system» (Unbounded 800) mide 9,5 em de ancho (455 px a 48 px, medido en 390 × 844). */
+const TITULO_DS_EM = 9.6;
+/** Su tamaño de letra tope (3 rem de 16 px) y su alto de línea. */
+const TITULO_DS_TOPE_PX = 48;
+const TITULO_DS_LINEA = 1.1;
+/** Borde de arriba de lo que está bajo «← Volver», separación entre el título y la paleta, y respiro de abajo (px). */
+const APILADO_ARRIBA = 68;
+const APILADO_TITULO_GAP = 16;
+const APILADO_ABAJO = 24;
+const APILADO_ENTRE_GRUPOS = 24;
+/** Alto de la caja del grupo de cinco colores y del cristal de las tipografías, en anchos de un color y de las tipografías (medido). */
+const ALTO_GRUPO_REL = 2.1;
+const ALTO_FUENTES_REL = 0.95;
+
+/** Tamaño de letra (px) del título «Design system» apilado: 3 rem, o el mayor que quepa en el ancho de la pantalla. */
+export function tamanoTituloDSApilado(ancho: number): number {
+  return Math.min(TITULO_DS_TOPE_PX, ((ancho - 2 * MARGEN_PX) / TITULO_DS_EM) * 0.97);
+}
 
 export interface PoseDS {
   /** Centro del cristal (px de la ventana). */
@@ -128,10 +146,36 @@ export interface PoseDS {
 }
 
 interface DisposicionDS {
+  /** Armado apilado. */
   angosto: boolean;
   ancho: number;
   alto: number;
   anchoCristal: number;
+  /** Computador: cuánto se corre la composición para quedar centrada y cuánto mide (por omisión, 0 y `ancho`). */
+  desp?: number;
+  anchoComp?: number;
+}
+
+/**
+ * La paleta y las tipografías apiladas, de arriba abajo bajo el título, sin cruzarse: si no caben con el ancho que
+ * dejan los lados, todo se achica en la misma proporción. Devuelve el ancho de un color y el de las tipografías, y
+ * el centro en y del grupo de colores y del cristal de las tipografías.
+ */
+function disposicionApilada(d: DisposicionDS): { wc: number; wf: number; yColores: number; yFuentes: number } {
+  const wc0 = Math.min(ANCHO_COLOR * d.anchoCristal, (d.ancho - 2 * MARGEN_PX) / 3.4);
+  const wf0 = Math.min(d.anchoCristal, (d.ancho - 2 * MARGEN_PX) / CRECE_AL_GIRAR);
+  const arriba = APILADO_ARRIBA + TITULO_DS_LINEA * tamanoTituloDSApilado(d.ancho) + APILADO_TITULO_GAP;
+  const libre = Math.max(1, d.alto - arriba - APILADO_ABAJO);
+  const necesita = ALTO_GRUPO_REL * wc0 + APILADO_ENTRE_GRUPOS + ALTO_FUENTES_REL * wf0;
+  const s = Math.min(1, libre / necesita);
+  const wc = wc0 * s;
+  const wf = wf0 * s;
+  const hGrupo = ALTO_GRUPO_REL * wc;
+  const hFuentes = ALTO_FUENTES_REL * wf;
+  // Lo que sobra se reparte arriba y abajo: el bloque queda al centro del espacio libre
+  const sobra = Math.max(0, libre - hGrupo - APILADO_ENTRE_GRUPOS - hFuentes);
+  const y0 = arriba + sobra / 2;
+  return { wc, wf, yColores: y0 + hGrupo / 2, yFuentes: y0 + hGrupo + APILADO_ENTRE_GRUPOS + hFuentes / 2 };
 }
 
 /**
@@ -150,28 +194,35 @@ export function poseColor(i: number, ds: number, pos: number, tramo: number, d: 
   const giro = [...GIRO_COLOR[i % GIRO_COLOR.length]] as [number, number, number];
   // El primero se adelanta y el último va un poco detrás
   const retraso = (i - (LUGAR_COLOR.length - 1) / 2) * CASCADA;
+  const sube = subida(ds, pos, tramo, d.alto, retraso, reducido);
   if (!d.angosto) {
-    const ancho = ANCHO_COLOR * d.anchoCristal;
-    const cx0 = X_PALETA * d.ancho;
-    // El grupo cabe en la mitad izquierda
-    const libre = Math.min(cx0, d.ancho / 2 - cx0 + d.ancho * 0.03) - MARGEN_PX - (ancho * CRECE_AL_GIRAR) / 2;
+    const anchoComp = d.anchoComp ?? d.ancho;
+    const cx0 = X_PALETA * anchoComp;
+    const mitad = Math.min(cx0, anchoComp / 2 - cx0 + anchoComp * 0.03) - MARGEN_PX;
+    // Los colores de una fila no se tocan: entre un centro y el siguiente (0,58 del grupo) cabe un color entero con su
+    // giro. En una pantalla baja (667 × 375, rem de 5 px) la mitad es angosta y el color se achica (T42).
+    const ancho = Math.min(ANCHO_COLOR * d.anchoCristal, (mitad - 6) / (0.58 + CRECE_AL_GIRAR));
+    // El grupo cabe en la mitad izquierda de la composición
+    const libre = mitad - (ancho * CRECE_AL_GIRAR) / 2;
     const abre = Math.max(0, Math.min(d.anchoCristal, libre / 0.58));
-    return { cx: cx0 + lx * abre, cy: d.alto / 2 + ly * d.anchoCristal - subida(ds, pos, tramo, d.alto, retraso, reducido), ancho, giro };
+    return { cx: (d.desp ?? 0) + cx0 + lx * abre, cy: d.alto / 2 + ly * d.anchoCristal - sube, ancho, giro };
   }
-  const ancho = Math.min(ANCHO_COLOR * d.anchoCristal, (d.ancho - 2 * MARGEN_PX) / 3.4);
-  const abre = (d.ancho / 2 - MARGEN_PX - (ancho * CRECE_AL_GIRAR) / 2) / 0.58;
-  return { cx: d.ancho / 2 + lx * abre, cy: Y_PALETA_ANGOSTO * d.alto + ly * ancho * 2 - subida(ds, pos, tramo, d.alto, retraso, reducido), ancho, giro };
+  const { wc, yColores } = disposicionApilada(d);
+  const abre = (d.ancho / 2 - MARGEN_PX - (wc * CRECE_AL_GIRAR) / 2) / 0.58;
+  return { cx: d.ancho / 2 + lx * abre, cy: yColores + ly * wc * 2 - sube, ancho: wc, giro };
 }
 
-/** La pose del cristal de las tipografías: a la derecha (abajo en angosto), sube con la sección. */
+/** La pose del cristal de las tipografías: a la derecha (abajo en apilado), sube con la sección. */
 export function poseFuentes(ds: number, pos: number, tramo: number, d: DisposicionDS, reducido: boolean): PoseDS {
   const giro = [...GIRO_FUENTES] as [number, number, number];
+  const sube = subida(ds, pos, tramo, d.alto, 0.05, reducido);
   if (!d.angosto) {
-    const ancho = Math.min(ANCHO_FUENTES * d.anchoCristal, (d.ancho / 2 - 2 * MARGEN_PX) / CRECE_AL_GIRAR);
-    return { cx: X_FUENTES * d.ancho, cy: d.alto / 2 - subida(ds, pos, tramo, d.alto, 0.05, reducido), ancho, giro };
+    const anchoComp = d.anchoComp ?? d.ancho;
+    const ancho = Math.min(ANCHO_FUENTES * d.anchoCristal, (anchoComp / 2 - 2 * MARGEN_PX) / CRECE_AL_GIRAR);
+    return { cx: (d.desp ?? 0) + X_FUENTES * anchoComp, cy: d.alto / 2 - sube, ancho, giro };
   }
-  const ancho = Math.min(d.anchoCristal, (d.ancho - 2 * MARGEN_PX) / CRECE_AL_GIRAR);
-  return { cx: d.ancho / 2, cy: Y_FUENTES_ANGOSTO * d.alto - subida(ds, pos, tramo, d.alto, 0.05, reducido), ancho, giro };
+  const { wf, yFuentes } = disposicionApilada(d);
+  return { cx: d.ancho / 2, cy: yFuentes - sube, ancho: wf, giro };
 }
 
 /** Cuánto se ve un cristal de la sección: con movimiento reducido, la presencia; si no, siempre (entra y sale subiendo). */

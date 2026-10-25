@@ -30,6 +30,37 @@ export function ajustarTitulo(h1: HTMLElement, anchoMaxPx: number, tamanoMaxPx: 
   h1.style.fontSize = `${Math.min(tamanoMaxPx, quepa).toFixed(2)}px`;
 }
 
+/**
+ * El título de texto en hasta `renglones` renglones de `anchoMaxPx` (2026-10-24): el mayor tamaño, sin pasar de
+ * `tamanoMaxPx`, con el que el texto cabe en ese ancho (ninguna palabra se sale) y no pasa de esos renglones. Se busca
+ * por bisección; el corte de renglón lo pone el navegador (`text-wrap: balance` en el CSS).
+ */
+export function ajustarTituloRenglones(h1: HTMLElement, anchoMaxPx: number, tamanoMaxPx: number, renglones = 2): void {
+  h1.style.setProperty('transition', 'none', 'important');
+  h1.style.width = `${anchoMaxPx.toFixed(2)}px`;
+  const estilo = getComputedStyle(h1);
+  const interlineado = parseFloat(estilo.lineHeight) / parseFloat(estilo.fontSize) || 1.15;
+  const cabe = (px: number) => {
+    h1.style.fontSize = `${px.toFixed(2)}px`;
+    return h1.scrollWidth <= h1.clientWidth + 1 && h1.getBoundingClientRect().height <= renglones * interlineado * px + 1;
+  };
+  if (cabe(tamanoMaxPx)) return;
+  let [bajo, alto] = [8, tamanoMaxPx];
+  for (let i = 0; i < 12; i++) {
+    const medio = (bajo + alto) / 2;
+    if (cabe(medio)) bajo = medio;
+    else alto = medio;
+  }
+  h1.style.fontSize = `${(bajo * MARGEN).toFixed(2)}px`;
+}
+
+/** El logo del caso (alto `altoEm` em, proporción conocida): el mayor que quepa en `anchoMaxPx`, hasta `tamanoMaxPx`. */
+export function ajustarTituloLogo(h1: HTMLElement, proporcion: number, altoEm: number, anchoMaxPx: number, tamanoMaxPx: number): void {
+  h1.style.setProperty('transition', 'none', 'important');
+  h1.style.removeProperty('width');
+  h1.style.fontSize = `${Math.min(tamanoMaxPx, (anchoMaxPx * MARGEN) / (altoEm * proporcion)).toFixed(2)}px`;
+}
+
 /** Espera (con tope) a que la fuente del título esté cargada para medirlo con ella. */
 export async function fuenteDelTituloLista(): Promise<void> {
   try {

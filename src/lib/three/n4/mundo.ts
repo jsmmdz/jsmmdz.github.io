@@ -68,6 +68,16 @@ const Z_PALETA = 0.4;
 // El marco de cristal de la foto (autor, 2026-10-02): 2 rem de vidrio alrededor (13 px en angosto)
 const MARCO_REM = 2;
 const MARCO_ANGOSTO_PX = 13;
+/**
+ * Apilado (T42): la foto y su marco van por encima de los cristales. Un cristal que gira llega a ±6 unidades de z; el
+ * marco y la tapa de la foto se dibujan a esta distancia delante de su sitio (con la perspectiva compensada, así
+ * caen donde caía la foto) y los cristales pasan por detrás.
+ */
+const Z_ENCIMA = 12;
+/** Computador: lo mínimo que queda entre la caja de un cristal y el borde de la pantalla (px). */
+const MARGEN_LADO_PX = 8;
+/** Lo que se tapa el texto de los cristales alrededor de la foto: el marco de vidrio sale hasta 1,3 márgenes. */
+const TAPA_TEXTO_MARGENES = 1.3;
 // La transición entre fotos (autor, 2026-10-02): la que se va se aleja hacia el fondo de la escena mientras la
 // nueva sale desde atrás, en 0,9 s (≤ 1 s). FONDO_TRANSICION es la z del fondo: a esa distancia la foto se ve
 // a ≈ 72 % de su tamaño (perspectiva de la cámara)
@@ -100,8 +110,11 @@ const ANCHO_MAX_GALERIA = 0.24;
 const CASCADA_GALERIA = 0.08;
 /** En angosto: en zigzag de arriba abajo (izquierda, derecha, izquierda), cada marco de esta fracción del alto. */
 const ALTO_GALERIA_ANGOSTO = 0.27;
-const X_GALERIA_ANGOSTO = [0.32, 0.68] as const;
 const MARGEN_GALERIA_PX = 16;
+/** Apilado: separación mínima entre las dos columnas de marcos, lo que se baja el zigzag entre un marco y el siguiente (en alto de marco) y el borde de arriba que se respeta (bajo «← Volver»). */
+const ENTRE_MARCOS_PX = 8;
+const ZIGZAG_GALERIA = 0.92;
+const ARRIBA_GALERIA_PX = 64;
 // La foto se inclina un poco al hacer scroll (autor, 2026-10-02): hasta 0,1 rad hacia atrás y 0,06 de lado con
 // la rapidez plena, según el sentido del scroll, y vuelve suave (constante de tiempo de 0,3 s)
 const GIRO_FOTO_X = 0.1;
@@ -168,6 +181,8 @@ export interface EstadoMundo {
   /** Opacidad de las cortinas y de los cristales (0 al abrir desde el mundo y al volver). */
   alfaFondo: number;
   alfaCristales: number;
+  /** Gancho de las pruebas (T42): los cristales de la historia no se dibujan, ni su texto. El resto sigue igual. */
+  sinCristales: boolean;
   /** Segundos desde que abrió el caso (el balanceo y el vaivén) y el número de cuadro (el grano). */
   tiempo: number;
   cuadro: number;
@@ -341,6 +356,16 @@ export class MundoN4 {
   private mostrada: number | null = null;
   private transicion: { desde: number; hacia: number; inicio: number; t: number } | null = null;
   private readonly oclusor: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  /**
+   * Apilado: un plano del tamaño de la foto que, en la máscara de los cristales, escribe «sin cristal» y profundidad
+   * delante de ellos. Así donde un cristal pasa por la caja de la foto se ve la foto entera, sin refracción.
+   */
+  private readonly tapa: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  /** La caja de la foto para el texto de los cristales (x0, y0, x1, y1 en px CSS) y la vista (px por px CSS, alto del buffer). */
+  private readonly uTapa: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(-1, -1, -1, -1) };
+  private readonly uVista: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2(1, 1) };
+  /** Apilado: cuánto sube el borde de arriba de la caja de cada cristal sobre su centro (px), medido en su pose de reposo. */
+  private arribaCristales: number[] = [];
   private readonly fondo: PasePantalla;
   private readonly paseCopia: PasePantalla;
   private readonly paseCristales: PasePantalla;
@@ -480,6 +505,22 @@ export class MundoN4 {
     this.oclusor.renderOrder = -1;
     this.oclusor.layers.set(CAPA.esquirlas);
     this.escena.add(this.oclusor);
+
+    // La tapa de la foto apilada: escribe (0, 0, 0, 0) en la máscara de los cristales, con profundidad
+    this.tapa = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.ShaderMaterial({
+        vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }',
+        side: THREE.DoubleSide,
+        blending: THREE.NoBlending,
+        toneMapped: false,
+      }),
+    );
+    this.tapa.frustumCulled = false;
+    this.tapa.layers.set(CAPA.cristales);
+    this.tapa.visible = false;
+    this.escena.add(this.tapa);
 
     this.fondo = this.crearPase(
       PANTALLA_VERTEX,
@@ -690,7 +731,14 @@ export class MundoN4 {
     tex.anisotropy = 4;
     tex.needsUpdate = true;
     const material = new THREE.ShaderMaterial({
-      uniforms: { u_mapa: { value: tex }, u_alfa: { value: 1 }, u_enlace: { value: new THREE.Vector4(0, 0, 0, 0) }, u_alfaEnlace: { value: 1 } },
+      uniforms: {
+        u_mapa: { value: tex },
+        u_alfa: { value: 1 },
+        u_enlace: { value: new THREE.Vector4(0, 0, 0, 0) },
+        u_alfaEnlace: { value: 1 },
+        u_tapa: this.uTapa,
+        u_vista: this.uVista,
+      },
       vertexShader: TEXTO_VERTEX,
       fragmentShader: TEXTO_FRAGMENT,
       transparent: true,
@@ -760,6 +808,7 @@ export class MundoN4 {
   /** Ajusta cámara, caja de la foto y render targets a la ventana. */
   ajustar(disp: Disposicion): void {
     this.disp = disp;
+    this.arribaCristales = [];
     this.ww = Math.max(1, disp.ancho);
     this.wh = Math.max(1, disp.alto);
     this.rect = disp.foto;
@@ -860,6 +909,7 @@ export class MundoN4 {
     this.paseEsquirlas.material.uniforms.u_px.value.set(1 / ancho, 1 / alto);
     // El desenfoque está en px CSS: en la máscara hay `ratio` píxeles por cada uno
     this.paseEsquirlas.material.uniforms.u_desenfoque.value = DESENFOQUE_MAX_PX * (ancho / this.ww);
+    this.uVista.value.set(ancho / this.ww, alto);
     return { escena: this.rtEscena, frente: this.rtMascaraFrente, fondo: this.rtMascaraFondo, esquirlas: this.rtEsquirlas, tinte: this.rtTinte };
   }
 
@@ -937,9 +987,11 @@ export class MundoN4 {
     const ds = this.dsEn;
     if (n === 0 || ds === null) return;
     const margen = d.angosto ? MARCO_ANGOSTO_PX : MARCO_REM * d.remPx;
-    // Del mismo alto: a lo ancho en escritorio y en zigzag de arriba abajo en angosto
-    const anchoMax = d.angosto ? (this.ww - 2 * MARGEN_GALERIA_PX) * 0.5 - 2 * margen : ANCHO_MAX_GALERIA * this.ww;
-    const alto = Math.max(2, Math.min((d.angosto ? ALTO_GALERIA_ANGOSTO : ALTO_GALERIA) * this.wh, (anchoMax * 16) / 9));
+    // Del mismo alto: a lo ancho en computador (dentro de la composición centrada) y en zigzag de arriba abajo en
+    // apilado, donde las dos columnas de marcos no se tocan y los tres caben entre «← Volver» y el borde de abajo (T42)
+    const anchoMax = d.angosto ? (this.ww - 2 * MARGEN_GALERIA_PX - ENTRE_MARCOS_PX) * 0.5 - 2 * margen : ANCHO_MAX_GALERIA * d.anchoComp;
+    const altoCabe = (this.wh - 2 * ARRIBA_GALERIA_PX - (2 * ZIGZAG_GALERIA + 2) * margen) / (2 * ZIGZAG_GALERIA + 1);
+    const alto = Math.max(2, Math.min((d.angosto ? ALTO_GALERIA_ANGOSTO : ALTO_GALERIA) * this.wh, (anchoMax * 16) / 9, d.angosto ? altoCabe : Infinity));
     const ancho = (alto * 9) / 16;
     this.rehacerGaleria(ancho, alto, margen);
     const regreso = this.regreso !== null;
@@ -949,8 +1001,10 @@ export class MundoN4 {
     let alguno = false;
     this.galeria.forEach((p, i) => {
       const t = i - (n - 1) / 2;
-      const cx = d.angosto ? X_GALERIA_ANGOSTO[i % 2] * this.ww : this.ww / 2 + t * X_PASO_GALERIA * this.ww;
-      const cy0 = d.angosto ? this.wh / 2 + t * (alto + margen) * 0.92 : this.wh / 2 + Y_GALERIA[i % Y_GALERIA.length] * this.wh;
+      // Apilado: izquierda, derecha, izquierda, cada columna pegada a su margen
+      const medioMarco = ancho / 2 + margen;
+      const cx = d.angosto ? (i % 2 === 0 ? MARGEN_GALERIA_PX + medioMarco : this.ww - MARGEN_GALERIA_PX - medioMarco) : this.ww / 2 + t * X_PASO_GALERIA * d.anchoComp;
+      const cy0 = d.angosto ? this.wh / 2 + t * (alto + margen) * ZIGZAG_GALERIA : this.wh / 2 + Y_GALERIA[i % Y_GALERIA.length] * this.wh;
       const cy = cy0 - subida(ds, e.pos, e.tramo, this.wh, t * CASCADA_GALERIA, e.reducido, this.largo);
       const x0 = cx - ancho / 2;
       const y0 = cy - alto / 2;
@@ -1193,6 +1247,8 @@ export class MundoN4 {
       this.mallaB.visible = false;
       for (const m of this.marcos) m.visible = false;
       this.hayMarco = false;
+      this.tapa.visible = false;
+      this.uTapa.value.set(-1, -1, -1, -1);
       this.transicion = null;
       this.oclusor.position.copy(this.malla.position);
       this.oclusor.scale.copy(this.malla.scale);
@@ -1263,23 +1319,51 @@ export class MundoN4 {
 
     // El marco de cristal acompaña a cada foto, con la forma de la suya; entra con las cortinas
     const upx = (2 * SEMIALTO) / this.wh;
+    // Apilado (T42): el marco y la tapa se dibujan delante de los cristales, con la perspectiva compensada para que
+    // caigan en pantalla donde caería la foto
+    const apilado = this.disp?.angosto === true;
+    const zEnc = apilado ? Z_ENCIMA : 0;
     let alguno = false;
     this.marcos.forEach((m, i) => {
       const alfa = (i === 0 ? alfaA : alfaB) * e.alfaFondo;
       const z = i === 0 ? zA : zB;
-      const f = (CAM_Z - z) / CAM_Z;
+      // Apilado: delante de los cristales en todos los cuadros, también mientras la foto se va al fondo (E1); el
+      // tamaño sigue al de la foto a su profundidad
+      const zm = apilado ? zEnc : z;
+      const fm = (CAM_Z - zm) / CAM_Z;
       const q = pose(i === 0 ? rA : rB);
       const vertical = this.verticales[Math.min(this.verticales.length - 1, Math.max(0, i === 0 ? iA : iB))] ?? false;
       const geometria = (vertical ? this.geomMarcos[1] : null) ?? this.geomMarcos[0];
       if (geometria && m.geometry !== geometria) m.geometry = geometria;
-      m.position.set(q.cx * f, q.cy * f, z);
-      m.scale.setScalar(upx);
+      m.position.set(q.cx * fm, q.cy * fm, zm);
+      m.scale.setScalar((upx * (CAM_Z - zm)) / (CAM_Z - z));
       m.rotation.set(giroX, giroY, 0);
       m.material.uniforms.u_alfa.value = alfa;
       m.visible = alfa > 0.002;
       if (m.visible) alguno = true;
     });
     this.hayMarco = alguno;
+
+    // La tapa (y la caja sin texto de los cristales): cubre la foto que se va y la que llega (E1): su caja es la unión
+    // de las dos en z = 0 (una foto lejana se ve más pequeña, así que cabe) y va siempre delante de los cristales
+    const tapar = apilado && visible > 0.5 && e.alfaFondo > 0.001;
+    this.tapa.visible = tapar;
+    if (tapar) {
+      const x0 = enCurso ? Math.min(rA.x, rB.x) : rA.x;
+      const y0 = enCurso ? Math.min(rA.y, rB.y) : rA.y;
+      const x1 = enCurso ? Math.max(rA.x + rA.width, rB.x + rB.width) : rA.x + rA.width;
+      const y1 = enCurso ? Math.max(rA.y + rA.height, rB.y + rB.height) : rA.y + rA.height;
+      const qU = pose({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+      const zT = zEnc - 0.5;
+      const fT = (CAM_Z - zT) / CAM_Z;
+      this.tapa.position.set(qU.cx * fT, qU.cy * fT, zT);
+      this.tapa.scale.set(qU.sx * fT, qU.sy * fT, 1);
+      this.tapa.rotation.set(giroX, giroY, 0);
+      const margen = MARCO_ANGOSTO_PX * TAPA_TEXTO_MARGENES;
+      this.uTapa.value.set(x0 - margen, y0 - margen, x1 + margen, y1 + margen);
+    } else {
+      this.uTapa.value.set(-1, -1, -1, -1);
+    }
   }
 
   /** Pone la pose de un cristal en px de la ventana y devuelve su caja proyectada. */
@@ -1369,6 +1453,19 @@ export class MundoN4 {
     return { x: x0, y: y0, ancho: x1 - x0, alto: y1 - y0 };
   }
 
+  /**
+   * Apilado: cuánto queda el borde de arriba de la caja proyectada del cristal k sobre su centro (px, negativo), con el
+   * giro que tiene en la meseta y sin balanceo. Se mide una vez por tamaño de ventana.
+   */
+  private arribaDe(k: number, c: Cristal, d: Disposicion): number {
+    const previo = this.arribaCristales[k];
+    if (previo !== undefined) return previo;
+    const cx = d.columnaX + X_CRISTAL[k % X_CRISTAL.length] * d.escalaX;
+    const caja = this.colocar(c, cx, 0, d.anchoCristal, Z_ENTRE_CRISTALES * (k % X_CRISTAL.length), giroEnReposo(k), 1);
+    this.arribaCristales[k] = caja.y;
+    return caja.y;
+  }
+
   private actualizarCristales(e: EstadoMundo, d: Disposicion): void {
     const n = this.cristales.length;
     // Con design system, la historia tiene un tramo más antes del resultado: el resultado se corre uno, y
@@ -1387,10 +1484,26 @@ export class MundoN4 {
       // El paralaje de ratón corre cada cristal en sentido contrario al ratón (cero con el ratón al centro)
       const para = reducido ? 0 : PARALAJE * d.alto * prof;
       const cx = d.columnaX + X_CRISTAL[k % X_CRISTAL.length] * d.escalaX - e.raton.x * para;
-      const cy = d.mesetaY - altura - e.raton.y * para;
-      const alfa = e.alfaCristales * (reducido ? opacidadDelPaso(t, e.pos, e.tramo, tramos) : 1) * (1 - presencia);
+      // Computador: la meseta es el centro de la ventana. Apilado: todos los cristales alinean su borde de arriba en la
+      // meseta, sean más o menos altos, así el hueco con la foto es el mismo en cada paso (T42)
+      const centroMeseta = d.cristalArriba !== null ? d.cristalArriba - this.arribaDe(k, c, d) : d.mesetaY;
+      let cy = centroMeseta - altura - e.raton.y * para;
+      const alfa = e.alfaCristales * (e.sinCristales ? 0 : 1) * (reducido ? opacidadDelPaso(t, e.pos, e.tramo, tramos) : 1) * (1 - presencia);
       const giro: [number, number, number] = [giroBase[0] + extra[0], giroBase[1] + extra[1], giroBase[2] + extra[2]];
-      const caja = this.colocar(c, cx, cy, d.anchoCristal, Z_ENTRE_CRISTALES * (k % X_CRISTAL.length), giro, alfa);
+      const zk = Z_ENTRE_CRISTALES * (k % X_CRISTAL.length);
+      let caja = this.colocar(c, cx, cy, d.anchoCristal, zk, giro, alfa);
+      if (d.cristalArriba !== null) {
+        // Apilado: con el balanceo la caja se inclina y su borde de arriba se mueve unos px; se corrige para que el
+        // hueco con la foto sea el mismo en todo momento
+        cy += d.cristalArriba - altura - e.raton.y * para - caja.y;
+        caja = this.colocar(c, cx, cy, d.anchoCristal, zk, giro, alfa);
+      }
+      if (d.cristalArriba === null && caja.ancho < this.ww - 2 * MARGEN_LADO_PX) {
+        // Computador (E5): con el balanceo y el giro la caja no se sale por los lados (sin cambiar los tamaños de
+        // `aperturaN4`): se corre lo justo para quedar dentro, también la del cristal anterior sobre «← Volver»
+        const dx = caja.x < MARGEN_LADO_PX ? MARGEN_LADO_PX - caja.x : caja.x + caja.ancho > this.ww - MARGEN_LADO_PX ? this.ww - MARGEN_LADO_PX - (caja.x + caja.ancho) : 0;
+        if (dx !== 0) caja = this.colocar(c, cx + dx, cy, d.anchoCristal, zk, giro, alfa);
+      }
       const dentro = caja.x + caja.ancho > 0 && caja.x < this.ww && caja.y + caja.alto > 0 && caja.y < this.wh;
       c.malla.visible = alfa > 0.002 && dentro;
       if (c.malla.visible) alguno = true;
@@ -1403,10 +1516,12 @@ export class MundoN4 {
     });
     // El design system: la paleta sube en cascada a la izquierda y las tipografías a la derecha
     let algunColor = false;
+    // El design system no crece con la apertura de los ultraanchos: usa el ancho base del cristal
+    const dDS = { ...d, anchoCristal: d.anchoCristalDS };
     const alfaPaleta = e.alfaCristales * (ds !== null ? opacidadDS(ds, e.pos, e.tramo, e.reducido) : 1);
     if (this.cristalFuentes && ds !== null) {
       const c = this.cristalFuentes;
-      const p = poseFuentes(ds, e.pos, e.tramo, d, e.reducido);
+      const p = poseFuentes(ds, e.pos, e.tramo, dDS, e.reducido);
       const extra = e.reducido ? ([0, 0, 0] as const) : girarBalanceo(c.balanceo, e.tiempo);
       const giro: [number, number, number] = [p.giro[0] + extra[0] * 0.4, p.giro[1] + extra[1] * 0.4, p.giro[2] + extra[2] * 0.4];
       const caja = this.colocar(c, p.cx, p.cy, p.ancho, Z_PALETA, giro, alfaPaleta);
@@ -1417,7 +1532,7 @@ export class MundoN4 {
     }
     this.colores.forEach((c, i) => {
       if (ds === null) return;
-      const p = poseColor(i, ds, e.pos, e.tramo, d, e.reducido);
+      const p = poseColor(i, ds, e.pos, e.tramo, dDS, e.reducido);
       const extra = e.reducido ? ([0, 0, 0] as const) : girarBalanceo(c.balanceo, e.tiempo);
       const giro: [number, number, number] = [p.giro[0] + extra[0] * 0.6, p.giro[1] + extra[1] * 0.6, p.giro[2] + extra[2] * 0.6];
       const caja = this.colocar(c, p.cx, p.cy, p.ancho, Z_PALETA, giro, alfaPaleta);
@@ -1605,6 +1720,8 @@ export class MundoN4 {
     for (const m of this.marcos) m.material.dispose();
     this.marcos = [];
     this.oclusor.material.dispose();
+    this.tapa.geometry.dispose();
+    this.tapa.material.dispose();
     this.geometria.dispose();
     this.vacia.dispose();
     for (const p of [this.fondo, this.paseCopia, this.paseCristales, this.paseEsquirlas]) {

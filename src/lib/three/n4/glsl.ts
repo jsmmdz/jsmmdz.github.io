@@ -493,8 +493,14 @@ uniform float u_alfa;
 // del paso activo. Sin enlace el rectángulo es vacío y no toca nada.
 uniform vec4 u_enlace;
 uniform float u_alfaEnlace;
+// La foto va por encima de los cristales en el armado apilado (T42): su caja (x0, y0, x1, y1 en px CSS desde arriba
+// a la izquierda) no recibe texto de los cristales. u_vista = (píxeles del buffer por px CSS, alto del buffer).
+uniform vec4 u_tapa;
+uniform vec2 u_vista;
 varying vec2 vUv;
 void main() {
+  vec2 px = vec2(gl_FragCoord.x, u_vista.y - gl_FragCoord.y) / u_vista.x;
+  if (px.x >= u_tapa.x && px.x <= u_tapa.z && px.y >= u_tapa.y && px.y <= u_tapa.w) discard;
   // La textura ya viene premultiplicada por su alfa
   vec4 color = texture2D(u_mapa, vUv) * u_alfa;
   bool enEnlace = vUv.x >= u_enlace.x && vUv.x <= u_enlace.z && vUv.y >= u_enlace.y && vUv.y <= u_enlace.w;

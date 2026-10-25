@@ -9,6 +9,7 @@
  */
 import type { CollectionEntry } from 'astro:content';
 import { conBase, conMedia } from '@/lib/rutas';
+import { tituloN4 } from '@/lib/n4/portada';
 
 interface Props {
   disciplina?: CollectionEntry<'disciplinas'>['data'];
@@ -60,12 +61,16 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
       {reales.map((p) => {
         const portada = p.data.portada;
         const aspecto = portada.width / portada.height;
+        // Lo que se corre la foto del caso si su título no cabe antes de ella (T42, 2026-10-24): el vuelo aterriza ahí
+        const logo = p.data.tituloLogo;
+        const corrimiento = tituloN4(logo ? logo.width / logo.height : null, p.data.tituloEscala ?? 1).corrimientoRem;
         return (
           <article
             class="n3-tarjeta"
             data-n3-tarjeta
             data-titulo={p.data.titulo}
             data-aspecto={aspecto}
+            data-n4-corrimiento={corrimiento ? corrimiento.toFixed(3) : undefined}
             data-video={p.data.video ? conMedia(p.data.video) : undefined}
             style={`--n3-aspecto: ${aspecto}`}
           >
