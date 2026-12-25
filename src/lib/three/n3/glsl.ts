@@ -71,6 +71,8 @@ uniform float u_V;
 uniform float u_sheetP;
 uniform float u_hover;
 uniform float u_dent;
+uniform float u_bulgeA;
+uniform float u_bulgeH;
 
 varying vec2 vUv;
 varying vec3 vMundo;
@@ -86,6 +88,11 @@ void main() {
   wp.z -= hueco;
   float ola;
   vec3 p = cinta(wp.xyz, u_W, u_V, u_sheetP, ola);
+  // Abultamiento vertical en columna (K4 de T40): parábola en y del mundo, sin tocar la normal
+  if (abs(u_bulgeA) > 0.0001) {
+    float tb = clamp(p.y / u_bulgeH, -1.0, 1.0);
+    p.z += u_bulgeA * (1.0 - tb * tb);
+  }
   vMundo = p;
   // El mismo hueco del hover entra al sombreado: lo ahuecado queda más lejos, más hundido en la bruma
   vOla = ola - hueco;
@@ -269,5 +276,28 @@ uniform sampler2D tMundo;
 varying vec2 vUv;
 void main() {
   gl_FragColor = texture2D(tMundo, vUv);
+}
+`;
+
+/** Velo negro arriba y abajo en columna (K7 de T40): funde a negro el 26 % de cada borde con caída cuadrática. */
+export const VELO_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+export const VELO_FRAGMENT = /* glsl */ `
+uniform float u_alfa;
+varying vec2 vUv;
+
+const float VELO_BORDE = 0.26;
+
+void main() {
+  float arriba = smoothstep(1.0 - VELO_BORDE, 1.0, vUv.y);
+  float abajo = smoothstep(VELO_BORDE, 0.0, vUv.y);
+  float g = max(arriba, abajo);
+  gl_FragColor = vec4(0.0, 0.0, 0.0, g * g * u_alfa);
 }
 `;

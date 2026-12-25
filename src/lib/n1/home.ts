@@ -17,9 +17,13 @@
  * T44: el personaje es un video que la tinta dibuja en su canvas (`#act-n1[data-personaje-lienzo]` cuando ya lo
  * dibuja). Aquí se calcula su caja, se pide el video cuando la tinta se monta (corre mientras se está en el home)
  * y se publica el dato vivo «N % · Pintado por ti» (`#act-n1[data-pintado]` y la cifra pequeña bajo el botón «Contacto»).
+ *
+ * T43: publica el modo del home (`#act-n1[data-n1-modo]`, de `modoHome` en lib/unidad.ts) y lo mantiene al girar el
+ * celular o cambiar la ventana; el CSS, el personaje y la tinta se arman con él.
  */
 import gsap from 'gsap';
 import { suscribirProgresoCaida } from '@/lib/pelicula/caida-hook';
+import { modoHome } from '@/lib/unidad';
 import { ajustarTitular, animarEntrada, esconderLetras, mostrarLetras } from './titular';
 import { animarTextos, esconderTextos, mostrarTextos } from './entrada-textos';
 import { iniciarParalaje, type ControladorParalaje } from './paralaje';
@@ -292,21 +296,32 @@ export function iniciarHome(): ControladorHome | null {
 
   // ---- Arranque ----
 
+  // El modo del home (T43): cambia al girar el celular o al cambiar el tamaño de la ventana, y con él el CSS.
+  const fijarModo = (): void => {
+    const modo = modoHome(window.innerWidth, window.innerHeight);
+    if (seccion.dataset.n1Modo !== modo) seccion.dataset.n1Modo = modo;
+  };
   const redimensionar = (): void => {
+    fijarModo();
     ajustarTitular(titular);
     // La caja del personaje depende de la línea base de las letras y de las columnas: va después del titular.
     personaje?.recalcular();
     tinta?.redimensionar();
   };
   const alCambiarTamano = (): void => {
+    // El modo se fija ya: el CSS cambia antes de que se recalculen el titular, el personaje y la tinta.
+    fijarModo();
     esperaRedimensionar?.kill();
     esperaRedimensionar = gsap.delayedCall(RETARDO_REDIMENSIONAR_S, redimensionar);
   };
+  fijarModo();
   ajustarTitular(titular);
   personaje?.recalcular();
   seccion.dataset.pintado = '0';
   const observadorTamano = new ResizeObserver(alCambiarTamano);
   observadorTamano.observe(seccion);
+  // En ultraancho la sección es el marco: si solo cambia el ancho de la ventana puede no cambiar su tamaño.
+  window.addEventListener('resize', alCambiarTamano);
   // La fuente real cambia las medidas: se vuelve a ajustar y a rasterizar cuando llega.
   void document.fonts.load('800 100px Unbounded').then(alCambiarTamano, () => undefined);
   void document.fonts.ready.then(alCambiarTamano, () => undefined);
@@ -354,6 +369,7 @@ export function iniciarHome(): ControladorHome | null {
       consultaReducido.removeEventListener('change', alCambiarMovimiento);
       observadorNivel.disconnect();
       observadorTamano.disconnect();
+      window.removeEventListener('resize', alCambiarTamano);
       soltarCaida();
       esperaRedimensionar?.kill();
       cancelarEntrada?.();

@@ -133,7 +133,7 @@ const iconoPuntos =
         <a class="n1-enlace toque" href={home.sobreMi.href} data-n1-sobre-mi data-n1-sube>{home.sobreMi.texto}</a>
       </span>
       <span class="n1-envoltura n1-envoltura-contacto">
-        <a class="n1-contacto" href={home.contacto.href} data-n1-contacto data-n1-sube>
+        <a class="n1-contacto toque" href={home.contacto.href} data-n1-contacto data-n1-sube>
           <span class="n1-contacto-foto">
             <img src={home.personaje.miniatura} alt="" width="256" height="256" decoding="async" loading="eager" draggable="false" />
           </span>
@@ -190,13 +190,31 @@ const iconoPuntos =
 
 <style>
   .n1-seccion {
+    /* El «vw» del home: la ventana, o en ultraancho el marco de 16:9 (T43). Todo lo que era relativo al ancho de la
+       ventana se mide en esta unidad, para que el home dentro del marco se vea como el de su pantalla de 16:9. */
+    --n1-vw: 1vw;
     /* Margen del titular (noth.in): 18 px a 1440, proporcional, con un mínimo en pantallas chicas. */
-    --n1-margen: max(var(--espacio-sm), 1.25vw);
+    --n1-margen: max(var(--espacio-sm), calc(1.25 * var(--n1-vw)));
     /* Márgenes de la diagramación del autor: la columna izquierda y las redes (4,4 %) y el botón (3,6 %). */
     --n1-lado: 4.4%;
     --n1-lado-boton: 3.6%;
     /* Tamaño de los titulares y las cifras de las columnas: 3,2vw (46 px a 1440), sin pasarse del alto. */
-    --n1-tam-columna: min(3.2vw, 5.1vh);
+    --n1-tam-columna: min(calc(3.2 * var(--n1-vw)), 5.1vh);
+    /* Lo que cambia de un modo a otro (lib/unidad.ts `modoHome`, `#act-n1[data-n1-modo]`): dónde arrancan las
+       columnas y la barra de arriba, cuánto mide la columna izquierda y la cifra, y el ancho del botón. */
+    --n1-col-arriba: 21.4%;
+    --n1-barra-arriba: 3.6%;
+    --n1-izquierda-ancho: 26%;
+    --n1-dato-alto: 14vh;
+    --n1-contacto-ancho: calc(18.2 * var(--n1-vw));
+    /* La letra chica (tablet grande: × 1,55 sobre su token de base). */
+    --n1-k-letra: 1;
+    --n1-texto-lg: calc(var(--tamano-texto-lg) * var(--n1-k-letra));
+    --n1-texto-sm: calc(var(--tamano-texto-sm) * var(--n1-k-letra));
+    --n1-rotulo: calc(var(--tamano-rotulo) * var(--n1-k-letra));
+    /* K8: el lavado. 0 es el crema; 1, el fondo del menú. Lo mueve lib/n1/home.ts con la caída. El fondo del home
+       lo repiten los lados del marco ultraancho. */
+    --n1-fondo: color-mix(in srgb, var(--fondo-crema-web) calc(var(--n1-lavado, 0) * 100%), var(--color-crema-base));
     position: relative;
     width: 100%;
     height: 100vh;
@@ -207,12 +225,53 @@ const iconoPuntos =
        `difference`, y no lo que haya detrás del home. */
     isolation: isolate;
     color: var(--texto-activo);
-    /* K8: el lavado. 0 es el crema; 1, el fondo del menú. Lo mueve lib/n1/home.ts con la caída. */
-    background-color: color-mix(
-      in srgb,
-      var(--fondo-crema-web) calc(var(--n1-lavado, 0) * 100%),
-      var(--color-crema-base)
-    );
+    background-color: var(--n1-fondo);
+  }
+
+  /* Ultraancho (T43): el home en un marco de 16:9 para su alto, centrado. Los lados son del color del home en cada
+     momento (también con el lavado de la caída): un contorno de ese color, recortado a la franja del home para que
+     no pinte encima de lo de arriba ni de abajo. La tinta vive dentro del marco: no se pinta fuera. */
+  .n1-seccion[data-n1-modo='ultraancho'] {
+    --n1-marco: calc(100vh * 16 / 9);
+    --n1-vw: calc(var(--n1-marco) / 100);
+    /* Los títulos de las columnas, un 20 % más grandes que en el marco de su pantalla de 16:9 (autor, 2026-10-18). */
+    --n1-tam-columna: calc(1.2 * min(calc(3.2 * var(--n1-vw)), 5.1vh));
+    width: var(--n1-marco);
+    margin-inline: auto;
+    outline: 100vw solid var(--n1-fondo);
+    outline-offset: 0;
+    clip-path: inset(0 -100vw);
+  }
+
+  /* Celular y tablet parados: las columnas arriba y el personaje debajo (lib/n1/personaje.ts). Sin script, el
+     respaldo bajo 768 de ancho es el mismo. */
+  .n1-seccion[data-n1-modo='celular'],
+  .n1-seccion[data-n1-modo='tablet'] {
+    --n1-tam-columna: min(7.4vw, 4.4vh);
+    --n1-col-arriba: 15%;
+    --n1-barra-arriba: 2.5%;
+    --n1-izquierda-ancho: 62%;
+    --n1-dato-alto: 11vh;
+    --n1-contacto-ancho: 11rem;
+  }
+
+  @media (max-width: 768px) {
+    .n1-seccion:not([data-n1-modo]) {
+      --n1-tam-columna: min(7.4vw, 4.4vh);
+      --n1-col-arriba: 15%;
+      --n1-barra-arriba: 2.5%;
+      --n1-izquierda-ancho: 62%;
+      --n1-dato-alto: 11vh;
+      --n1-contacto-ancho: 11rem;
+    }
+  }
+
+  /* Tablet grande parada (de 769 a 1024): la composición de escritorio con los títulos más grandes y la letra chica
+     × 1,55 (autor, 2026-10-18). El botón mide lo que pide su palabra. */
+  .n1-seccion[data-n1-modo='tablet-grande'] {
+    --n1-tam-columna: min(4.6vw, 5.1vh);
+    --n1-k-letra: 1.55;
+    --n1-contacto-ancho: auto;
   }
 
   #n1-ancla-preloader {
@@ -369,18 +428,26 @@ const iconoPuntos =
 
   .n1-columna {
     position: absolute;
-    top: 21.4%;
+    top: var(--n1-col-arriba);
     margin: 0;
   }
 
+  /* Ningún texto se parte de más: la columna crece hasta su línea más larga en lugar de partirla (T43). */
   .n1-columna-izquierda {
     left: var(--n1-lado);
-    width: 26%;
+    width: var(--n1-izquierda-ancho);
+    min-width: max-content;
   }
 
+  /* La cifra nunca se monta sobre «Pintado por ti»: arranca donde dice la columna o, si queda más abajo, debajo de
+     esa línea con `--espacio-sm` de aire (T43). */
   .n1-columna-derecha {
     right: var(--n1-lado);
     text-align: right;
+    top: max(
+      var(--n1-col-arriba),
+      calc(var(--n1-barra-arriba) + max(6.2%, 3rem) + var(--espacio-xs) + var(--n1-rotulo) * var(--linea-rotulo) + var(--espacio-sm))
+    );
   }
 
   .n1-titulo-columna,
@@ -396,13 +463,15 @@ const iconoPuntos =
   .n1-linea {
     display: block;
     width: fit-content;
+    /* Cada línea de texto cabe en un renglón (T43). */
+    white-space: nowrap;
   }
 
   .n1-parrafo {
     margin: 2vh 0 0;
     font-family: var(--fuente-texto);
     font-weight: 400;
-    font-size: var(--tamano-texto-lg);
+    font-size: var(--n1-texto-lg);
     line-height: 1.4;
     letter-spacing: var(--tracking-texto-lg);
   }
@@ -420,11 +489,12 @@ const iconoPuntos =
     color: inherit;
     font-family: var(--fuente-texto);
     font-weight: 600;
-    font-size: var(--tamano-texto-sm);
+    font-size: var(--n1-texto-sm);
     line-height: var(--linea-rotulo);
     letter-spacing: var(--tracking-rotulo);
     text-transform: uppercase;
     text-decoration: none;
+    white-space: nowrap;
   }
 
   .n1-cta-texto {
@@ -443,7 +513,7 @@ const iconoPuntos =
 
   /* Dos bloques de 14 % del alto: la cifra arranca al 21,4 % y la siguiente al 35,4 %. */
   .n1-dato {
-    height: 14vh;
+    height: var(--n1-dato-alto);
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -457,21 +527,23 @@ const iconoPuntos =
     margin: 1.2vh 0 0;
     font-family: var(--fuente-texto);
     font-weight: 600;
-    font-size: var(--tamano-texto-sm);
+    font-size: var(--n1-texto-sm);
     line-height: var(--linea-texto-sm);
     letter-spacing: var(--tracking-texto-sm);
+    white-space: nowrap;
   }
 
   .n1-enlace {
     color: inherit;
     font-family: var(--fuente-texto);
     font-weight: 600;
-    font-size: var(--tamano-rotulo);
+    font-size: var(--n1-rotulo);
     line-height: var(--linea-rotulo);
     letter-spacing: var(--tracking-rotulo);
     text-transform: uppercase;
     text-decoration: none;
     text-underline-offset: 4px;
+    white-space: nowrap;
   }
 
   .n1-enlace:hover,
@@ -492,7 +564,7 @@ const iconoPuntos =
   /* El botón del 78,2 % al 96,4 % del ancho y del 3,6 % al 9,8 % del alto; «Sobre mí» a su izquierda. */
   .n1-arriba {
     position: absolute;
-    top: 3.6%;
+    top: var(--n1-barra-arriba);
     right: var(--n1-lado-boton);
     height: 6.2%;
     min-height: 3rem;
@@ -502,7 +574,7 @@ const iconoPuntos =
   }
 
   .n1-envoltura-contacto {
-    width: 18.2vw;
+    width: var(--n1-contacto-ancho);
     min-width: 11rem;
     height: 100%;
   }
@@ -522,11 +594,12 @@ const iconoPuntos =
     color: var(--color-crema-base);
     font-family: var(--fuente-texto);
     font-weight: 600;
-    font-size: var(--tamano-rotulo);
+    font-size: var(--n1-rotulo);
     line-height: var(--linea-rotulo);
     letter-spacing: var(--tracking-rotulo);
     text-transform: uppercase;
     text-decoration: none;
+    white-space: nowrap;
     transition: opacity var(--duracion-corta) var(--curva-entrada);
   }
 
@@ -575,14 +648,15 @@ const iconoPuntos =
     margin: 0;
     font-family: var(--fuente-texto);
     font-weight: 600;
-    font-size: var(--tamano-rotulo);
+    font-size: var(--n1-rotulo);
     line-height: var(--linea-rotulo);
     letter-spacing: var(--tracking-rotulo);
     text-transform: uppercase;
+    white-space: nowrap;
   }
 
   .n1-rol {
-    top: 3.6%;
+    top: var(--n1-barra-arriba);
     left: var(--n1-lado);
     height: max(6.2%, 3rem);
     display: flex;
@@ -590,7 +664,7 @@ const iconoPuntos =
   }
 
   .n1-pintado {
-    top: calc(3.6% + max(6.2%, 3rem) + var(--espacio-xs));
+    top: calc(var(--n1-barra-arriba) + max(6.2%, 3rem) + var(--espacio-xs));
     right: var(--n1-lado-boton);
     text-align: right;
   }
@@ -614,41 +688,48 @@ const iconoPuntos =
   .n1-separador {
     font-family: var(--fuente-texto);
     font-weight: 600;
-    font-size: var(--tamano-rotulo);
+    font-size: var(--n1-rotulo);
   }
 
-  /* Celular (el ajuste fino es de T43; aquí solo que no se rompa): las dos columnas se apilan arriba a la
-     izquierda, el botón se achica y el personaje (lib/n1/personaje.ts lo baja bajo las columnas) sigue detrás de
-     las letras. */
-  @media (max-width: 768px) {
-    .n1-seccion {
-      --n1-tam-columna: min(7.4vw, 4.4vh);
-    }
+  /* ---------- Por modo (T43) ---------- */
 
-    .n1-columna-izquierda {
-      top: 15%;
-      width: 62%;
-    }
+  /* Celular parado: el botón «Contacto» queda solo con la cara (un círculo; la palabra sigue para los lectores de
+     pantalla y el área de toque no cambia) y las redes van a las dos orillas, encima de las letras, sin el «/». */
+  .n1-seccion[data-n1-modo='celular'] .n1-envoltura-contacto {
+    width: auto;
+    min-width: 0;
+  }
 
-    .n1-columna-derecha {
-      top: 15%;
-    }
+  .n1-seccion[data-n1-modo='celular'] .n1-contacto {
+    position: relative;
+    padding: 0.3rem;
+  }
 
-    .n1-dato {
-      height: 11vh;
-    }
+  .n1-seccion[data-n1-modo='celular'] .n1-contacto-texto {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 
-    .n1-envoltura-contacto {
-      width: 11rem;
-    }
+  .n1-seccion[data-n1-modo='celular'] .n1-redes {
+    left: var(--n1-lado);
+    right: var(--n1-lado);
+    width: auto;
+  }
 
-    .n1-arriba,
-    .n1-rol {
-      top: 2.5%;
-    }
+  .n1-seccion[data-n1-modo='celular'] .n1-redes-fila {
+    justify-content: space-between;
+  }
 
-    .n1-pintado {
-      top: calc(2.5% + max(6.2%, 3rem) + var(--espacio-xs));
-    }
+  .n1-seccion[data-n1-modo='celular'] .n1-separador {
+    display: none;
+  }
+
+  /* Tablet grande: el botón entero, con su palabra y un relleno a la derecha. */
+  .n1-seccion[data-n1-modo='tablet-grande'] .n1-contacto {
+    padding-right: 1.4rem;
   }
 </style>

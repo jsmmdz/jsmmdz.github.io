@@ -8,8 +8,8 @@
  *
  * Aquí se calcula esa caja (`recalcular`), con la regla de `docs/1-PRODUCTO.md` § 7, «El personaje del home
  * animado», y de la tarea T44: las suelas en la línea base de las letras, el eje al 48 % del ancho y la cabeza
- * a la altura del borde de arriba del botón «Contacto» (desde portátil) o debajo de las columnas (celular y
- * tablet vertical), y se achica si la figura quedara a menos de 16 px de una columna.
+ * a la altura del borde de arriba del botón «Contacto» (todo modo del home salvo `celular` y `tablet`, T43) o debajo
+ * de las columnas (esos dos), y se achica si la figura quedara a menos de 16 px de una columna.
  */
 
 /** El cuadro del póster y del video (cada mitad), en px. */
@@ -18,7 +18,7 @@ export const CUADRO = { ancho: 1080, alto: 1920 } as const;
 export const FIGURA = { x0: 173, x1: 910, y0: 47, y1: 1883 } as const;
 export const ALTO_FIGURA_EN_EL_CUADRO = (FIGURA.y1 - FIGURA.y0) / CUADRO.alto;
 
-/** Con más de este ancho (px) es «portátil»: la cabeza va a la altura del botón; con menos, debajo de las columnas. */
+/** Sin `data-n1-modo`: con más de este ancho (px) la cabeza va a la altura del botón; con menos, debajo de las columnas. */
 const ANCHO_PORTATIL = 768;
 /** La cabeza, a la altura del borde de arriba del botón «Contacto»: el 3,6 % del alto (T36). */
 const CABEZA_PORTATIL = 0.036;
@@ -84,10 +84,13 @@ export function montarPersonaje(seccion: HTMLElement): PersonajeMontado | null {
     const eje = EJE * caja.width;
     const columnas = [cajaEn(izquierda, caja), cajaEn(derecha, caja)];
 
-    const cabeza =
-      caja.width > ANCHO_PORTATIL
-        ? CABEZA_PORTATIL * caja.height
-        : Math.max(columnas[0].y1, columnas[1].y1) + AIRE_BAJO_LAS_COLUMNAS * caja.height;
+    // Debajo de las columnas solo en `celular` y `tablet`; en el resto, a la altura del botón. Sin el modo (el respaldo
+    // sin script) rige el ancho de siempre.
+    const modo = seccion.dataset.n1Modo;
+    const bajoLasColumnas = modo ? modo === 'celular' || modo === 'tablet' : caja.width <= ANCHO_PORTATIL;
+    const cabeza = bajoLasColumnas
+      ? Math.max(columnas[0].y1, columnas[1].y1) + AIRE_BAJO_LAS_COLUMNAS * caja.height
+      : CABEZA_PORTATIL * caja.height;
     // Alto de la figura (de la cabeza a las suelas); se achica de a un píxel hasta que no se acerque a las columnas.
     let alto = lineaBase - cabeza;
     const figuraCon = (h: number): Rect => ({ x0: eje - A_LA_IZQUIERDA * h, x1: eje + A_LA_DERECHA * h, y0: lineaBase - h, y1: lineaBase });

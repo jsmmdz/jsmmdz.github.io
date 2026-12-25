@@ -249,6 +249,12 @@ const w = datos.web3forms;
     margin: 0;
   }
 
+  /* El subrayado de 1 px es un fondo que se detiene en la punta izquierda del destello (E5): así la línea no lo
+     cruza y no hace falta taparla con el color de la página, que se veía como un cuadro sobre los orbes. */
+  .sm-c-campo {
+    --sm-c-linea: var(--sm-primario);
+  }
+
   /* La etiqueta numerada con su subrayado de 1 px que termina en un destello (K22). */
   .sm-c-etiqueta {
     position: relative;
@@ -257,7 +263,8 @@ const w = datos.web3forms;
     justify-content: space-between;
     width: min(100%, calc(193 * var(--sm-p)));
     padding-bottom: calc(5 * var(--sm-p));
-    border-bottom: 1px solid var(--sm-primario);
+    border-bottom: 1px solid transparent;
+    background: linear-gradient(var(--sm-c-linea), var(--sm-c-linea)) left bottom / calc(100% - 7 * var(--sm-p)) 1px no-repeat border-box;
     font-size: var(--sm-letra-md);
     line-height: 1.3;
     cursor: pointer;
@@ -275,7 +282,6 @@ const w = datos.web3forms;
     margin-right: calc(-7 * var(--sm-p));
     margin-bottom: calc(-11 * var(--sm-p));
     align-self: flex-end;
-    background-color: var(--sm-pagina);
   }
 
   /* La caja de papel de 48 px con la letra de 16 px (el mensaje, más alto); el subrayado cierra la caja. */
@@ -292,9 +298,10 @@ const w = datos.web3forms;
     margin: 0;
     padding: 0 calc(16 * var(--sm-p));
     border: 0;
-    border-bottom: 1px solid var(--sm-primario);
+    border-bottom: 1px solid transparent;
     border-radius: 0;
-    background-color: var(--sm-papel);
+    background: linear-gradient(var(--sm-c-linea), var(--sm-c-linea)) left bottom / calc(100% - 5 * var(--sm-p)) 1px no-repeat border-box,
+      var(--sm-papel);
     box-shadow: var(--sm-sombra-papel);
     color: var(--sm-primario);
     font-family: var(--fuente-texto);
@@ -314,7 +321,6 @@ const w = datos.web3forms;
     position: absolute;
     right: calc(-9 * var(--sm-p));
     bottom: calc(-8 * var(--sm-p));
-    background-color: var(--sm-pagina);
   }
 
   /* El área de toque (T39): la caja mide 48 px y la etiqueta sirve de blanco hacia arriba. */
@@ -332,10 +338,13 @@ const w = datos.web3forms;
     line-height: 1.25;
   }
 
+  .sm-c-campo[data-error="true"] {
+    --sm-c-linea: var(--sm-error);
+  }
+
   .sm-c-campo[data-error="true"] .sm-c-etiqueta,
   .sm-c-campo[data-error="true"] .sm-c-caja input,
   .sm-c-campo[data-error="true"] .sm-c-caja textarea {
-    border-bottom-color: var(--sm-error);
     color: var(--sm-error);
   }
 
@@ -512,7 +521,9 @@ const w = datos.web3forms;
     display: none;
   }
 
-  /* Celular (K29): una sola columna de 358 px; la tarjeta arriba y el formulario debajo. */
+  /* Celular (K29): una sola columna; la tarjeta arriba y el formulario debajo. El margen izquierdo deja libre el área
+     de toque de 44 px del interruptor Día / Noche, que así no tiene que ceder el paso en el contacto (H15, autor
+     2026-11-01): la columna queda corrida a la derecha (326 px a 390). */
   @media (max-width: 767px), (max-aspect-ratio: 1/1) {
     .sm-contacto {
       --sm-c-entrada: calc(1.08 * var(--sm-vh));
@@ -524,7 +535,7 @@ const w = datos.web3forms;
     }
 
     .sm-c-cuerpo {
-      grid-template-columns: calc(16 * var(--sm-p)) minmax(0, 1fr) calc(16 * var(--sm-p));
+      grid-template-columns: 48px minmax(0, 1fr) calc(16 * var(--sm-p));
       row-gap: calc(28 * var(--sm-p));
     }
 

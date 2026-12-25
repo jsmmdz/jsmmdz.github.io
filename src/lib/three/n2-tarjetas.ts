@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { ALTO_TARJETA, CintasDeTarjeta, type Disposicion, type Punto2 } from './cinta-obra';
 import { CINTA_FRAGMENT, CINTA_N2_VERTEX } from './cinta-obra/glsl';
+import { N2_CILINDRO_RADIO } from '@/lib/n2/config';
 import { ajustarCamaraN2 } from './n2/camara-unidad';
 
 export interface N2DisciplinaItem {
@@ -94,7 +95,7 @@ export class N2TarjetasManager {
   private geometriesToDispose: THREE.BufferGeometry[] = [];
 
   private uniformCurva: THREE.IUniform<number> = { value: 1.0 };
-  private uniformR: THREE.IUniform<number> = { value: 1.3 };
+  private uniformR: THREE.IUniform<number> = { value: N2_CILINDRO_RADIO };
   private tempPunto = new THREE.Vector3();
   private raton: UniformesRaton = {
     uRaton: { value: new THREE.Vector2(0.5, 0.5) },
@@ -115,7 +116,7 @@ export class N2TarjetasManager {
   private readonly oCinta = new THREE.Vector3();
   private readonly dCinta = new THREE.Vector3();
 
-  public readonly radius: number = 1.3;
+  public readonly radius: number = N2_CILINDRO_RADIO;
   public readonly height: number = 0.95;
   public readonly grosor: number = 0.028; // ≈ 3 % del alto: canto delgado, como Aikawa (autor, 2026-09-29)
   public readonly cardWidth: number = 1.60;

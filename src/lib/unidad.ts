@@ -163,3 +163,71 @@ export function aperturaN4(ancho: number, alto: number): { columna: number; foto
 export function fotoCentradaN4(ancho: number, alto: number): boolean {
   return !n4Apilado(ancho, alto);
 }
+
+/**
+ * El N2 en todas las pantallas (T41; `docs/1-PRODUCTO.md` § 7, «el N2 en todas las pantallas · T41», y la ficha
+ * `fabrica/proyecto/referentes/T41.json`). El modo arma el N2 distinto en cada pantalla:
+ * - `vertical`: toda pantalla parada (alto > ancho). El cilindro y el titular calcados de Aikawa en celular, el video
+ *   recortado a 3:4 abajo, sobre la barra, y la barra en una fila.
+ * - `acostado`: acostada y de menos de 1180 de ancho (667 × 375, 844 × 390, 1024 × 768). La composición del
+ *   computador con el video entero pegado a la orilla izquierda del cilindro.
+ * - `ultraancho`: más ancha que 3:1 (5120 × 1440). La composición de 3440 × 1440, centrada.
+ * - `computador`: el resto. Queda como hoy (de 1180 de ancho para arriba).
+ */
+export type ModoN2 = 'vertical' | 'acostado' | 'computador' | 'ultraancho';
+
+export const N2_ACOSTADO_HASTA = 1179;
+export const N2_ULTRAANCHO_PROPORCION = 3;
+
+export function modoN2(ancho: number, alto: number): ModoN2 {
+  if (alto > ancho) return 'vertical';
+  if (ancho > N2_ULTRAANCHO_PROPORCION * alto) return 'ultraancho';
+  if (ancho <= N2_ACOSTADO_HASTA) return 'acostado';
+  return 'computador';
+}
+
+/** En vertical, el ancho de la silueta del cilindro (`data-cilindro`) sobre el de la pantalla (cilindro 4, autor). */
+export const N2_CILINDRO_VERTICAL = 0.88;
+
+/**
+ * En vertical, la parte de arriba de las mayúsculas de «PORTAFOLIO», en fracción del alto (Aikawa: A2 de la ficha),
+ * y cuánto le monta el borde de arriba de la silueta del cilindro, en fracción del alto de la mayúscula (D4).
+ */
+export const N2_TITULAR_ARRIBA = { celular: 0.347, tablet: 0.302 } as const;
+export const N2_CILINDRO_MONTA = { celular: 0.08, tablet: 0.3 } as const;
+/** En vertical, «PORTAFOLIO» ocupa este ancho de la pantalla (Aikawa: el titular llena el ancho). */
+export const N2_TITULAR_ANCHO_VERTICAL = 0.97;
+
+/** Desde este ancho, una pantalla parada es tablet: la barra y la letra chica del HUD × 1,55 (`d4`, autor). */
+export const N2_TABLET_DESDE = 769;
+export const N2_FACTOR_TABLET = 1.55;
+/** El factor de la barra y del HUD del N2 vertical: 1 en el celular, 1,55 en la tablet. */
+export function factorN2Vertical(ancho: number): number {
+  return ancho >= N2_TABLET_DESDE ? N2_FACTOR_TABLET : 1;
+}
+
+/**
+ * La barra en una fila (`d3`, opción B), en px CSS antes del factor: alto de la miniatura, flecha, letra del nombre y
+ * de «Entrar», rellenos, separación y distancia al borde de abajo. Las áreas de toque de 44 px de T39 rigen igual.
+ */
+export const N2_BARRA_FILA = { miniatura: 34, flecha: 32, letra: 12, rellenoV: 6, rellenoIzq: 6, rellenoDer: 16, separacion: 10, abajo: 28 } as const;
+
+/**
+ * En vertical, el video recortado a 3:4: su alto en fracción del alto de la pantalla y cuánto queda su borde de abajo
+ * por encima del borde de abajo de la barra (px CSS antes del factor). Centrado en el ancho (versión C, autor).
+ */
+export const N2_VIDEO_VERTICAL = { alto: 0.52, sobreBarra: 64, proporcion: 3 / 4 } as const;
+
+/** Acostado de menos de 1180: el video 16:9 entero (encajado), corrido a la derecha este tanto del ancho (personaje 2). */
+export const N2_VIDEO_ACOSTADO_CORRIDO = 0.07;
+
+/** En ultraancho, el video toma el ancho de 3440 × 1440 para su alto y queda centrado (opción A, autor). */
+export const N2_VIDEO_ULTRAANCHO_PROPORCION = 3440 / 1440;
+
+/**
+ * El giro con el dedo, calcado de Aikawa (K4–K6 de la ficha; autor, 2026-11-01). La cara de frente se mueve
+ * `factor` veces lo que se mueve el dedo en x: Δángulo (rad) = factor · Δx / (ancho de la silueta / 2). El ángulo
+ * mostrado sigue al del dedo con `1 − e^(−seguimiento·dt)` (dt en s). Al soltar, tras `esperaMs`, va a la cara más
+ * cercana en `snapMs` con power2.out; sin inercia ni salto por velocidad. Bajo `umbralPx` en x es un toque.
+ */
+export const N2_DEDO = { factor: 1.28, seguimiento: 6, esperaMs: 160, snapMs: 500, umbralPx: 12 } as const;

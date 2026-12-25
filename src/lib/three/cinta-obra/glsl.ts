@@ -30,6 +30,8 @@ uniform float u_V;
 uniform float u_sheetP;
 uniform float u_hover;
 uniform float u_dent;
+uniform float u_bulgeA;
+uniform float u_bulgeH;
 uniform float u_escala;
 uniform vec2 u_centro;
 uniform vec2 u_size;
@@ -47,6 +49,11 @@ void main() {
   vec3 wp = vec3(u_centro + local.xy, local.z - hueco);
   float ola;
   vec3 p = cinta(wp, u_W, u_V, u_sheetP, ola);
+  // Mismo abultamiento vertical que su tarjeta en modo columna (K4 de T40)
+  if (abs(u_bulgeA) > 0.0001) {
+    float tb = clamp(p.y / u_bulgeH, -1.0, 1.0);
+    p.z += u_bulgeA * (1.0 - tb * tb);
+  }
   // La normal gira el mismo ángulo de reposo que la tarjeta
   float q = wp.x / u_W * CINTA_T + CINTA_SHIFT;
   float aRep = CINTA_BANK * cintaPendiente(q) / PI_ * u_sheetP;

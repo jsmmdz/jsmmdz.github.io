@@ -6,6 +6,8 @@
  * Los colores salen de los tokens CSS (nada de hex en el código): se leen una vez al montar.
  */
 
+import { LETRA_MIN_PX } from '@/lib/unidad';
+
 export interface ColoresN3 {
   /** Texto y flecha (token `--color-texto-claro`). */
   claro: string;
@@ -35,6 +37,8 @@ export interface MedidasOverlay {
   /** 1 rem del N3 en px CSS. */
   rem: number;
   dpr: number;
+  /** En modo columna (T40): título de 1,6 rem (mín. 12 px) y márgenes de 1 rem (K8). */
+  columna?: boolean;
 }
 
 function lienzo(ancho: number, alto: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
@@ -63,8 +67,9 @@ export function dibujarOverlay(m: MedidasOverlay, colores: ColoresN3, titulo: st
   const u = m.rem * m.dpr;
   const w = canvas.width;
   const h = canvas.height;
+  const margenX = (m.columna ? 1 : 2) * u;
   const diametro = 2.5 * u;
-  const cx = w - 2 * u - diametro / 2;
+  const cx = w - margenX - diametro / 2;
   const cy = h - 1 * u - diametro / 2;
 
   if (!bloqueada) {
@@ -87,14 +92,14 @@ export function dibujarOverlay(m: MedidasOverlay, colores: ColoresN3, titulo: st
     ctx.stroke();
   }
 
-  const tam = 1.8 * u;
+  const tam = m.columna ? Math.max(LETRA_MIN_PX, 1.6 * m.rem) * m.dpr : 1.8 * u;
   ctx.fillStyle = colores.claro;
   ctx.font = `600 ${tam}px ${colores.fuente}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.letterSpacing = `${-0.05 * tam}px`;
-  const maximo = (bloqueada ? w - 4 * u : cx - diametro / 2 - 2 * u) - 2 * u;
-  ctx.fillText(recortar(ctx, titulo, maximo), 2 * u, cy);
+  const maximo = (bloqueada ? w - 2 * margenX : cx - diametro / 2 - margenX) - margenX;
+  ctx.fillText(recortar(ctx, titulo, maximo), margenX, cy);
   return canvas;
 }
 

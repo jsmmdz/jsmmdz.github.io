@@ -7,11 +7,13 @@
  */
 import gsap from 'gsap';
 import type * as THREE from 'three';
-import { Pista } from '@/lib/n3/pista';
+import { Pista, type ModoN3 } from '@/lib/n3/pista';
 import { ScrollVirtual } from '@/lib/n3/scroll';
-import { rectPortadaN4 } from '@/lib/n4/portada';
+import { armadoApilado } from '@/lib/n4/geometria';
+import { rectPortadaN4, type RectPortada } from '@/lib/n4/portada';
 import { cancelarVueloIda, entregarVueloIda, iniciarVueloIda } from '@/lib/navigation/vuelo';
-import { MundoN3, type DatosTarjeta } from './mundo';
+import { enColumna, n4Apilado } from '@/lib/unidad';
+import { ABULTAMIENTO_MAX, MundoN3, type DatosTarjeta } from './mundo';
 
 // K14: el HUD se apaga en 0,3 s con power1.out al abrir un caso
 const HUD_APAGADO = 0.3;
@@ -34,14 +36,26 @@ export interface EntradaControlador {
   alTerminarVuelo: (slug: string) => void;
 }
 
+/**
+ * Adónde vuela la pieza: la foto del caso tal como la armará el N4 en esta ventana. En el armado de computador, la de la
+ * derecha (`rectPortadaN4`, corrida si el título no cabe); apilado (vertical, T42), la de arriba (`armadoApilado`). Un
+ * solo vuelo con dos destinos (T50).
+ */
+function destinoDelVuelo(ancho: number, alto: number, corrimientoRem: number): RectPortada | null {
+  return n4Apilado(ancho, alto) ? armadoApilado(ancho, alto).foto : rectPortadaN4(ancho, alto, corrimientoRem);
+}
+
 export class ControladorN3 {
   private readonly pista: Pista;
   private readonly scroll: ScrollVirtual;
   private readonly mundo: MundoN3;
   private readonly control = new AbortController();
+  private modo: ModoN3 = 'cinta';
   private ultimo = 0;
   private ultPosicion = '';
+  private ultObjetivo = '';
   private ultVelocidad = '';
+  private ultAbultamiento = '';
   private punteroX = -1;
   private punteroY = -1;
   private agarrandoCinta = false;
@@ -61,14 +75,18 @@ export class ControladorN3 {
   ) {
     this.contenedorCanvas = renderer.domElement.parentElement;
     this.hoverPosible = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    this.modo = enColumna(window.innerWidth, window.innerHeight) ? 'columna' : 'cinta';
+    // El atributo se publica antes de medir para que el CSS de columna ya aplique al DOM
+    e.act.dataset.modo = this.modo;
     this.pista = new Pista(
       e.contenedor,
       e.tarjetas.map((t) => t.el),
     );
-    this.pista.medir();
+    this.pista.medir(this.modo);
     this.scroll = new ScrollVirtual({
       ancho: () => this.pista.ancho,
       alto: () => this.pista.alto,
+      enColumna: () => this.modo === 'columna',
       reducido: e.reducido,
       bloqueado: () => this.mundo.volando,
       vecina: (d) => this.scroll.irA(this.pista.paraVecina(d, this.scroll.t)),
@@ -147,8 +165,9 @@ export class ControladorN3 {
         this.e.act.dataset.cintasRotas = String(rotas);
       }
     }
+    this.mundo.avanzarVelo(dt);
     if (this.mundo.sucio || this.mundo.hayVideo) {
-      this.mundo.actualizar(Math.abs(this.scroll.velocidad));
+      this.mundo.actualizar(Math.abs(this.scroll.velocidad), this.abultamiento());
       this.mundo.dibujar();
     }
     if (this.mundo.volando && !this.notificado) this.publicarVuelo();
@@ -183,18 +202,35 @@ export class ControladorN3 {
     return this.mundo.volando && !this.notificado;
   }
 
-  /** Escribe data-posicion y data-velocidad solo cuando cambian. */
+  /** Abultamiento actual en columna (K4 de T40: 0,75 × 5,92 · i·|i|); 0 en cinta y en movimiento reducido. */
+  private abultamiento(): number {
+    if (this.modo !== 'columna' || this.e.reducido()) return 0;
+    return ABULTAMIENTO_MAX * this.scroll.velocidad;
+  }
+
+  /** Escribe data-posicion, data-objetivo, data-velocidad y data-abultamiento solo cuando cambian. */
   private publicar(forzar: boolean): void {
     const pos = this.scroll.a.toFixed(2);
+    const obj = this.scroll.t.toFixed(2);
     const v = this.scroll.velocidad;
     const vel = Math.abs(v) < 0.0005 ? '0' : v.toFixed(3);
+    const ab = this.abultamiento();
+    const abTxt = Math.abs(ab) < 0.0005 ? '0' : ab.toFixed(3);
     if (forzar || pos !== this.ultPosicion) {
       this.ultPosicion = pos;
       this.e.act.dataset.posicion = pos;
     }
+    if (forzar || obj !== this.ultObjetivo) {
+      this.ultObjetivo = obj;
+      this.e.act.dataset.objetivo = obj;
+    }
     if (forzar || vel !== this.ultVelocidad) {
       this.ultVelocidad = vel;
       this.e.act.dataset.velocidad = vel;
+    }
+    if (forzar || abTxt !== this.ultAbultamiento) {
+      this.ultAbultamiento = abTxt;
+      this.e.act.dataset.abultamiento = abTxt;
     }
   }
 
@@ -245,16 +281,19 @@ export class ControladorN3 {
   // ---------- Del mundo al caso ----------
 
   /**
-   * Inicia el vuelo de la pieza del caso (1,0 s). Devuelve false si no hay vuelo (movimiento reducido,
-   * ventana angosta o tarjeta desconocida): quien llama navega directo. Si hay vuelo, quien llama
+   * Inicia el vuelo de la pieza del caso (1,0 s), en la cinta o en la columna. Devuelve false si no hay vuelo
+   * (movimiento reducido o tarjeta desconocida): quien llama navega directo. Si hay vuelo, quien llama
    * navega también, al clic: la página del caso monta mientras la pieza todavía vuela.
    */
-  abrirCaso(slug: string): boolean {
+  abrirCaso(slug: string, tarjeta: HTMLElement | null = null): boolean {
     if (this.mundo.volando) return true;
-    const i = this.e.tarjetas.findIndex((t) => t.slug === slug);
+    // El grupo del bucle va repetido (T46): la pieza que vuela es la tocada, si se sabe cuál fue
+    const tocada = tarjeta ? this.e.tarjetas.findIndex((t) => t.el === tarjeta && t.slug === slug) : -1;
+    const i = tocada >= 0 ? tocada : this.e.tarjetas.findIndex((t) => t.slug === slug);
     // La foto del caso se corre si su título no cabe antes de ella (T42, 2026-10-24; lo trae la tarjeta)
     const corrimiento = i < 0 ? 0 : Number(this.e.tarjetas[i].el.dataset.n4Corrimiento) || 0;
-    const destino = rectPortadaN4(window.innerWidth, window.innerHeight, corrimiento);
+    // En columna la pieza también vuela, a la portada del N4 apilado (autor, 2026-11-16; T50)
+    const destino = destinoDelVuelo(window.innerWidth, window.innerHeight, corrimiento);
     if (i < 0 || !destino || this.e.reducido()) return false;
     this.slugEnVuelo = slug;
     this.indiceEnVuelo = i;
@@ -298,12 +337,14 @@ export class ControladorN3 {
   alRedimensionar(): void {
     // Con la pieza volando la página ya puede ser la del caso: la pista del N3 no se vuelve a medir
     if (this.destruido || this.mundo.volando) return;
-    // La tarjeta que estaba en el centro sigue ahí después de medir otra vez
+    // La tarjeta que estaba en el centro sigue ahí después de medir otra vez (también al girar)
     const ancla = this.pista.ancla();
-    this.pista.medir();
+    this.modo = enColumna(window.innerWidth, window.innerHeight) ? 'columna' : 'cinta';
+    this.e.act.dataset.modo = this.modo;
+    this.pista.medir(this.modo);
     if (!this.mundo.volando) this.scroll.saltarA(this.pista.paraAncla(ancla.indice, ancla.fraccion));
     this.pista.aplicar(this.scroll.a);
-    this.publicar(false);
+    this.publicar(true);
     this.mundo.ajustar();
   }
 

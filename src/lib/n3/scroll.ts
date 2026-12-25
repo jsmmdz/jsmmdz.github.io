@@ -9,19 +9,25 @@
 
 // Damp de K8: lerp 0,1 por cuadro a 60 fps
 const K_DAMP = 6.32;
-// Divisor de la velocidad (px de desfase), escritorio
+// Divisor de la velocidad (px de desfase): escritorio y columna (K4)
 const DIVISOR_VELOCIDAD = 550;
+const DIVISOR_COLUMNA = 500;
 // Rueda (K9)
 const GANANCIA_RUEDA = 1.25;
 const FACTOR_MUESCA = 2;
 const UMBRAL_MUESCA = 40;
 const SILENCIO_MUESCA_MS = 500;
 const SUELTA_POR_CUADRO = 0.22;
-// Arrastre (K9)
+// Arrastre con ratón (K9)
 const GANANCIA_ARRASTRE = 1.5;
 const UMBRAL_ARRASTRE = 10;
 const LANZAMIENTO = 12;
 const VENTANA_LANZAMIENTO_MS = 100;
+// Dedo en columna (K5, D5): 3,25× al deslizar y lanzamiento 35× calibrado a un cuadro de 60 Hz
+const GANANCIA_TOQUE = 3.25;
+const LANZAMIENTO_TOQUE = 35;
+const CUADRO_60HZ_MS = 1000 / 60;
+const UMBRAL_CLIC_TOQUE = 4;
 // Teclas (K9)
 const PASO_FLECHA = 100;
 const PASO_PAGINA = 0.9;
@@ -30,10 +36,12 @@ export interface OpcionesScroll {
   /** Ancho de la ventana en px CSS (el tope suave del adelanto es una ventana de ancho). */
   ancho: () => number;
   alto: () => number;
+  /** true en modo columna vertical (T40): activa el dedo, quita el tope y cambia las flechas. */
+  enColumna: () => boolean;
   reducido: () => boolean;
   /** Las entradas se ignoran (por ejemplo, mientras vuela la pieza al caso). */
   bloqueado: () => boolean;
-  /** Llamado cuando hay que mover la cinta a la tarjeta vecina: +1 derecha, −1 izquierda. */
+  /** Llamado cuando hay que mover la pista a la tarjeta vecina: +1 siguiente, −1 anterior. */
   vecina: (direccion: 1 | -1) => void;
   /** Llamado cuando cambió el arrastre (para el cursor) y hay que despertar el dibujo. */
   alCambiarArrastre: (arrastrando: boolean) => void;
@@ -49,6 +57,13 @@ interface Arrastre {
   activo: boolean;
 }
 
+interface Toque {
+  id: number;
+  yUlt: number;
+  recorrido: number;
+  muestras: Array<{ t: number; y: number }>;
+}
+
 export class ScrollVirtual {
   /** Posición actual (px CSS), redondeada a 0,01. */
   a = 0;
@@ -61,6 +76,7 @@ export class ScrollVirtual {
   private reserva = 0;
   private ultimoEvento = -Infinity;
   private arrastre: Arrastre | null = null;
+  private toque: Toque | null = null;
   private bloqueaClic = false;
 
   constructor(private readonly opc: OpcionesScroll) {}
@@ -73,6 +89,11 @@ export class ScrollVirtual {
     window.addEventListener('pointermove', this.alPunteroMover, { signal });
     window.addEventListener('pointerup', this.alPunteroArriba, { signal });
     window.addEventListener('pointercancel', this.alPunteroArriba, { signal });
+    // Dedo en columna (K5): listeners pasivos sobre window
+    window.addEventListener('touchstart', this.alToqueInicio, { passive: true, signal });
+    window.addEventListener('touchmove', this.alToqueMover, { passive: true, signal });
+    window.addEventListener('touchend', this.alToqueFin, { passive: true, signal });
+    window.addEventListener('touchcancel', this.alToqueCancelar, { passive: true, signal });
     // En captura: el clic que sigue a un arrastre no debe abrir el caso
     window.addEventListener('click', this.alClic, { capture: true, signal });
   }
@@ -92,13 +113,13 @@ export class ScrollVirtual {
   }
 
   /**
-   * Suma un delta al objetivo. Rueda y arrastre llevan el tope suave de una ventana de adelanto;
-   * las teclas mueven exactamente lo que dicen (±100 px, ±0,9 × alto), así que no lo llevan.
+   * Suma un delta al objetivo. Rueda y arrastre llevan el tope suave de una ventana de adelanto
+   * en modo cinta; en columna no hay tope (K5), ni en las teclas.
    */
   mover(delta: number, conTope = true): void {
     if (delta === 0) return;
     this.t += delta;
-    if (!conTope || this.opc.reducido()) return;
+    if (!conTope || this.opc.reducido() || this.opc.enColumna()) return;
     const w = Math.max(1, this.opc.ancho());
     this.t = this.a + Math.tanh((this.t - this.a) / w) * w;
   }
@@ -140,8 +161,9 @@ export class ScrollVirtual {
         this.a += lag * (1 - Math.exp(-K_DAMP * dt));
         this.a = Math.round(this.a * 100) / 100;
       }
-      // V = vel·|vel| con su signo: respuesta cuadrática; |vel| < 1, así que el tope de 1 es natural
-      const vel = Math.tanh((this.t - this.a) / DIVISOR_VELOCIDAD);
+      // V = vel·|vel| con su signo: respuesta cuadrática; divisor 500 en columna (K4), 550 en cinta
+      const divisor = this.opc.enColumna() ? DIVISOR_COLUMNA : DIVISOR_VELOCIDAD;
+      const vel = Math.tanh((this.t - this.a) / divisor);
       this.velocidad = vel * Math.abs(vel);
     }
     return this.a !== aAntes || this.velocidad !== velAntes;
@@ -173,14 +195,17 @@ export class ScrollVirtual {
   private alTecla = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.opc.bloqueado()) return;
+    const columna = this.opc.enColumna();
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        this.mover(PASO_FLECHA, false);
+        if (columna) this.opc.vecina(1);
+        else this.mover(PASO_FLECHA, false);
         break;
       case 'ArrowUp':
         e.preventDefault();
-        this.mover(-PASO_FLECHA, false);
+        if (columna) this.opc.vecina(-1);
+        else this.mover(-PASO_FLECHA, false);
         break;
       case 'PageDown':
         e.preventDefault();
@@ -205,6 +230,78 @@ export class ScrollVirtual {
       default:
         break;
     }
+  };
+
+  // ---------- Dedo en columna (K5, D5) ----------
+
+  private buscarToque(lista: TouchList, id: number): Touch | null {
+    for (let i = 0; i < lista.length; i++) {
+      if (lista[i].identifier === id) return lista[i];
+    }
+    return null;
+  }
+
+  private alToqueInicio = (e: TouchEvent): void => {
+    if (!this.opc.enColumna() || this.opc.bloqueado() || e.touches.length === 0) return;
+    const primero = e.touches[0];
+    this.bloqueaClic = false;
+    this.toque = {
+      id: primero.identifier,
+      yUlt: primero.clientY,
+      recorrido: 0,
+      muestras: [{ t: performance.now(), y: primero.clientY }],
+    };
+  };
+
+  private alToqueMover = (e: TouchEvent): void => {
+    const s = this.toque;
+    if (!s || !this.opc.enColumna() || this.opc.bloqueado()) return;
+    const t = this.buscarToque(e.touches, s.id) ?? e.touches[0];
+    if (!t) return;
+    const ahora = performance.now();
+    // Dedo hacia arriba (clientY baja) = dy positivo = la columna avanza
+    const dy = s.yUlt - t.clientY;
+    s.yUlt = t.clientY;
+    if (dy === 0) return;
+    s.recorrido += Math.abs(dy);
+    if (s.recorrido > UMBRAL_CLIC_TOQUE) this.bloqueaClic = true;
+    this.mover(dy * GANANCIA_TOQUE, false);
+    s.muestras.push({ t: ahora, y: t.clientY });
+    // Conserva las muestras recientes (ventana de 100 ms más el borde anterior para medir la velocidad)
+    const limite = ahora - VENTANA_LANZAMIENTO_MS;
+    while (s.muestras.length > 2 && s.muestras[1].t < limite) s.muestras.shift();
+  };
+
+  private alToqueFin = (e: TouchEvent): void => {
+    const s = this.toque;
+    if (!s) return;
+    // Solo termina cuando se levanta el dedo seguido
+    if (this.buscarToque(e.touches, s.id)) return;
+    this.toque = null;
+    if (s.recorrido > UMBRAL_CLIC_TOQUE) {
+      window.setTimeout(() => {
+        this.bloqueaClic = false;
+      }, 50);
+    }
+    if (this.opc.reducido() || !this.opc.enColumna() || s.muestras.length < 2) return;
+    const ahora = performance.now();
+    const ultima = s.muestras[s.muestras.length - 1];
+    // Si el dedo estuvo quieto más de 100 ms antes de soltar, no hay lanzamiento (D5)
+    if (ahora - ultima.t > VENTANA_LANZAMIENTO_MS) return;
+    const limite = ahora - VENTANA_LANZAMIENTO_MS;
+    let primera = s.muestras[0];
+    for (let i = s.muestras.length - 2; i >= 0; i--) {
+      primera = s.muestras[i];
+      if (primera.t <= limite) break;
+    }
+    const dt = ultima.t - primera.t;
+    if (dt <= 0) return;
+    const velocidadPxMs = (primera.y - ultima.y) / dt;
+    this.mover(LANZAMIENTO_TOQUE * velocidadPxMs * CUADRO_60HZ_MS, false);
+  };
+
+  private alToqueCancelar = (): void => {
+    this.toque = null;
   };
 
   // ---------- Arrastre con mouse ----------

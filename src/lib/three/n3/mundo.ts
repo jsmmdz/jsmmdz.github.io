@@ -11,11 +11,12 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import type { Pista, RectTarjeta } from '@/lib/n3/pista';
+import { ESQUINA_CINTA_REM, ESQUINA_COLUMNA_REM } from '@/lib/n3/medidas';
 import type { RelevoVuelo } from '@/lib/navigation/vuelo';
 import { CAM_Z, FOV, SEMIALTO } from '../camara';
 import { ALTO_TARJETA, CintasDeTarjeta, type Disposicion } from '../cinta-obra';
 import { CINTA_FRAGMENT, CINTA_N3_VERTEX } from '../cinta-obra/glsl';
-import { PASE_FRAGMENT, PASE_VERTEX, TARJETA_FRAGMENT, TARJETA_VERTEX } from './glsl';
+import { PASE_FRAGMENT, PASE_VERTEX, TARJETA_FRAGMENT, TARJETA_VERTEX, VELO_FRAGMENT, VELO_VERTEX } from './glsl';
 import { Piso } from './piso';
 import { dibujarFondo, dibujarOverlay, leerColoresN3, type ColoresN3 } from './textura-tarjeta';
 import { Vuelo } from './vuelo';
@@ -27,17 +28,20 @@ const HUECO_HOVER = 0.1;
 const DURACION_HOVER = 0.5;
 // K19: entrada al montar
 const ENTRADA_DURACION = 1.25;
+const ENTRADA_COLUMNA_DURACION = 0.4;
 const ENTRADA_ARRANQUE = 0.1;
 const ENTRADA_ESCALONADO = 0.05;
 const PISO_ENTRADA = { duracion: 1.1, retraso: 0.15 };
 // K16: lo demás se apaga al volar
 const APAGADO_TARJETAS = 0.3;
 const APAGADO_PISO = 0.45;
-// Esquina de la tarjeta (2 rem)
-const ESQUINA_REM = 2;
 // Cuánto reacciona la cinta al scroll frente a Landberg: torsión, ola y rear-up con un 25 % menos
 // (autor, 2026-10-01). La forma en reposo y la velocidad (data-velocidad, la inercia) no cambian.
 const INTENSIDAD_SCROLL = 0.75;
+// K4 de T40: abultamiento máximo de Landberg (5,92) con el 25 % menos (autor, 2026-10-15)
+export const ABULTAMIENTO_MAX = INTENSIDAD_SCROLL * 5.92;
+// K7 de T40: rapidez de entrada del velo negro (8 por segundo)
+const VELO_RAPIDEZ = 8;
 // Toda espera tiene salida: si una portada no carga en este tiempo, se sigue con el color de respaldo
 const TIEMPO_MAX_CARGA_MS = 6000;
 
@@ -95,8 +99,15 @@ export class MundoN3 {
   private readonly geometria = new THREE.PlaneGeometry(1, 1, 24, 24);
   private readonly uW: THREE.IUniform<number> = { value: 1 };
   private readonly uV: THREE.IUniform<number> = { value: 0 };
+  private readonly uBulgeA: THREE.IUniform<number> = { value: 0 };
+  private readonly uBulgeH: THREE.IUniform<number> = { value: SEMIALTO };
   private readonly uRes: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2(1, 1) };
   private readonly piso: Piso;
+  private readonly veloGeo = new THREE.PlaneGeometry(2, 2);
+  private readonly veloMat: THREE.ShaderMaterial;
+  private readonly veloMalla: THREE.Mesh;
+  private veloAlfa = 0;
+  private veloObjetivo = 0;
   private readonly vacia = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   private colores: ColoresN3 = leerColoresN3();
   private mundoRT: THREE.WebGLRenderTarget | null = null;
@@ -109,6 +120,8 @@ export class MundoN3 {
   private destruido = false;
   /** El mundo no se dibuja hasta que empieza la entrada: así las tarjetas no aparecen en su sitio un instante. */
   private iniciado = false;
+  /** Un video por portada, aunque la tarjeta del caso vaya dos veces en el bucle (T46). */
+  private readonly videos = new Map<string, { video: HTMLVideoElement; textura: THREE.VideoTexture | null }>();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -121,6 +134,21 @@ export class MundoN3 {
     this.camara.updateMatrixWorld(true);
     this.piso = new Piso(this.uW);
     this.escena.add(this.piso.malla);
+    // Velo negro arriba y abajo en modo columna (K7): plano a pantalla completa encima de las tarjetas
+    this.veloMat = new THREE.ShaderMaterial({
+      uniforms: { u_alfa: { value: 0 } },
+      vertexShader: VELO_VERTEX,
+      fragmentShader: VELO_FRAGMENT,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.veloMalla = new THREE.Mesh(this.veloGeo, this.veloMat);
+    this.veloMalla.frustumCulled = false;
+    this.veloMalla.renderOrder = 4;
+    this.veloMalla.visible = false;
+    this.escena.add(this.veloMalla);
     // La cinta de obra va en las tarjetas «Próximamente»: cada una toma otra disposición que la anterior y el
     // texto sigue alternándose de una cinta a la siguiente
     let anterior: Disposicion | null = null;
@@ -156,7 +184,17 @@ export class MundoN3 {
       anisotropia: Math.min(8, this.renderer.capabilities.getMaxAnisotropy()),
       crearMaterial: (propios) =>
         new THREE.ShaderMaterial({
-          uniforms: { ...u, ...propios, u_W: this.uW, u_V: this.uV, u_res: this.uRes, u_ocultarDetras: { value: 1 }, u_frente: { value: 1 } },
+          uniforms: {
+            ...u,
+            ...propios,
+            u_W: this.uW,
+            u_V: this.uV,
+            u_bulgeA: this.uBulgeA,
+            u_bulgeH: this.uBulgeH,
+            u_res: this.uRes,
+            u_ocultarDetras: { value: 1 },
+            u_frente: { value: 1 },
+          },
           vertexShader: CINTA_N3_VERTEX,
           fragmentShader: CINTA_FRAGMENT,
           transparent: true,
@@ -258,6 +296,8 @@ export class MundoN3 {
         u_corner: { value: 0 },
         u_W: this.uW,
         u_V: this.uV,
+        u_bulgeA: this.uBulgeA,
+        u_bulgeH: this.uBulgeH,
         u_sheetP: { value: 1 },
         u_shade: { value: 1 },
         u_scrim: { value: datos.slug ? 1 : 0 },
@@ -301,7 +341,14 @@ export class MundoN3 {
     const dpr = Math.min(this.renderer.getPixelRatio(), 2);
     const r = this.pista.rects[i];
     const anterior: THREE.Texture | null = c.overlay;
-    const nuevo = textura(dibujarOverlay({ ancho: r.ancho, alto: r.alto, rem: this.pista.rem, dpr }, this.colores, c.datos.titulo, c.datos.slug === null));
+    const nuevo = textura(
+      dibujarOverlay(
+        { ancho: r.ancho, alto: r.alto, rem: this.pista.rem, dpr, columna: this.pista.modo === 'columna' },
+        this.colores,
+        c.datos.titulo,
+        c.datos.slug === null,
+      ),
+    );
     c.overlay = nuevo;
     u.u_overlay.value = nuevo;
     anterior?.dispose();
@@ -349,28 +396,35 @@ export class MundoN3 {
   private cargarVideo(c: Carta): void {
     const url = c.datos.video;
     if (!url) return;
-    const video = document.createElement('video');
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    video.preload = 'auto';
-    video.src = url;
+    // El original y su copia en el bucle (T46) comparten el video y su textura: se decodifica y se sube una vez
+    let compartido = this.videos.get(url);
+    if (!compartido) {
+      const nuevo = document.createElement('video');
+      nuevo.muted = true;
+      nuevo.loop = true;
+      nuevo.playsInline = true;
+      nuevo.preload = 'auto';
+      nuevo.src = url;
+      compartido = { video: nuevo, textura: null };
+      this.videos.set(url, compartido);
+    }
+    const { video } = compartido;
     c.video = video;
     const u = c.malla.material.uniforms;
-    video.addEventListener(
-      'canplay',
-      () => {
-        if (this.destruido || c.video !== video) return;
-        const t = new THREE.VideoTexture(video);
-        t.colorSpace = THREE.NoColorSpace;
-        c.texturas.push(t);
-        u.u_map.value = t;
-        if (video.videoWidth > 0) u.u_mapAspect.value = video.videoWidth / video.videoHeight;
-        void video.play().catch(() => undefined);
-        this.sucio = true;
-      },
-      { once: true },
-    );
+    const ponerTextura = () => {
+      if (this.destruido || c.video !== video || !compartido) return;
+      if (!compartido.textura) {
+        compartido.textura = new THREE.VideoTexture(video);
+        compartido.textura.colorSpace = THREE.NoColorSpace;
+      }
+      c.texturas.push(compartido.textura);
+      u.u_map.value = compartido.textura;
+      if (video.videoWidth > 0) u.u_mapAspect.value = video.videoWidth / video.videoHeight;
+      void video.play().catch(() => undefined);
+      this.sucio = true;
+    };
+    if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) ponerTextura();
+    else video.addEventListener('canplay', ponerTextura, { once: true });
     video.addEventListener('error', () => {
       c.video = null; // la imagen de portada ya está puesta
     });
@@ -387,16 +441,27 @@ export class MundoN3 {
   ajustar(): void {
     const ww = this.pista.ancho;
     const wh = this.pista.alto;
+    const columna = this.pista.modo === 'columna';
     this.camara.aspect = ww / wh;
     this.camara.updateProjectionMatrix();
     this.camara.updateMatrixWorld(true);
     this.H = SEMIALTO;
     this.W = this.H * (ww / wh);
     this.uW.value = this.W;
+    this.uBulgeH.value = this.H;
     const r = this.pista.rects[0];
     const abajoPx = r && r.alto > 0 ? r.arriba + r.alto : wh * 0.7175;
     const yAbajo = ((wh / 2 - abajoPx) / (wh / 2)) * this.H;
     this.piso.ajustar(this.W, this.H, yAbajo, ww, wh, this.renderer.getPixelRatio());
+    if (columna) {
+      this.veloObjetivo = this.iniciado ? 1 : 0;
+      if (this.iniciado && this.reducido()) this.veloAlfa = 1;
+    } else {
+      this.veloObjetivo = 0;
+      this.veloAlfa = 0;
+      this.uBulgeA.value = 0;
+      if (this.iniciado) this.piso.aparicion.v = 1;
+    }
     this.ajustarRT();
     // Con las texturas ya cargadas, el título y el disco se rehacen al nuevo tamaño de las tarjetas
     if (this.iniciado) this.cartas.forEach((c, i) => this.hacerOverlay(c, i));
@@ -437,21 +502,48 @@ export class MundoN3 {
 
   // ---------- Cuadro ----------
 
-  /** Pone la pose y los uniformes de cada tarjeta a partir de la pista y la velocidad |V|. */
-  actualizar(velocidad: number): void {
+  /** Avanza el fundido del velo en columna (K7: rapidez 8/s). Devuelve true si cambió. */
+  avanzarVelo(dt: number): boolean {
+    if (this.veloAlfa === this.veloObjetivo) return false;
+    if (this.reducido()) {
+      this.veloAlfa = this.veloObjetivo;
+    } else {
+      const paso = 1 - Math.exp(-VELO_RAPIDEZ * Math.min(Math.max(dt, 0.001), 0.25));
+      this.veloAlfa += (this.veloObjetivo - this.veloAlfa) * paso;
+      if (Math.abs(this.veloObjetivo - this.veloAlfa) < 0.001) this.veloAlfa = this.veloObjetivo;
+    }
+    this.sucio = true;
+    return true;
+  }
+
+  /** Pone la pose y los uniformes de cada tarjeta a partir de la pista, la velocidad |V| y el abultamiento A. */
+  actualizar(velocidad: number, abultamiento = 0): void {
     const ww = this.pista.ancho;
     const wh = this.pista.alto;
+    const columna = this.pista.modo === 'columna';
     const vuelo = this.vuelo;
-    this.uV.value = (vuelo ? vuelo.velocidad0 : velocidad) * INTENSIDAD_SCROLL;
-    this.piso.sincronizar();
+    this.uV.value = columna ? 0 : (vuelo ? vuelo.velocidad0 : velocidad) * INTENSIDAD_SCROLL;
+    // En columna la pieza arranca con el abultamiento que tenga y llega plana a la portada (T50): baja con el progreso
+    this.uBulgeA.value = columna ? abultamiento * (vuelo ? 1 - vuelo.p : 1) : 0;
+    if (columna) {
+      this.piso.malla.visible = false;
+    } else {
+      this.piso.sincronizar();
+    }
+    this.veloMat.uniforms.u_alfa.value = this.veloAlfa;
+    this.veloMalla.visible = columna && this.veloAlfa > 0.001;
+    // Esquina: 2 rem en cinta, 1,5 rem en columna (K1 de T40); las mismas cifras usa el regreso del N4 (medidas.ts)
+    const esquinaRem = columna ? ESQUINA_COLUMNA_REM : ESQUINA_CINTA_REM;
     for (let i = 0; i < this.cartas.length; i++) {
       const c = this.cartas[i];
       const volando = vuelo !== null && vuelo.indice === i;
       const base = this.pista.rects[i];
       const r: RectTarjeta = volando && vuelo ? vuelo.rect() : { izq: base.izq + c.entrada.x, arriba: base.arriba, ancho: base.ancho, alto: base.alto };
-      // Las tarjetas fuera de ±0,5 ventanas no se dibujan (K19)
-      const visible = volando || (r.izq + r.ancho > -0.5 * ww && r.izq < 1.5 * ww);
-      c.malla.visible = visible && c.malla.material.uniforms.u_alpha.value > 0.001;
+      // En cinta se estacionan fuera de ±0,5 ventanas en x (K19); en columna, fuera de ±0,25 alto en y (K9 de T40)
+      const visible =
+        volando ||
+        (columna ? r.arriba + r.alto > -0.25 * wh && r.arriba < 1.25 * wh : r.izq + r.ancho > -0.5 * ww && r.izq < 1.5 * ww);
+      c.malla.visible = visible && c.alfa.v > 0.001;
       if (c.cintas) for (const m of c.cintas.obra.mallas) m.visible = c.malla.visible;
       if (!visible) continue;
       const cx = ((r.izq + r.ancho / 2 - ww / 2) / (ww / 2)) * this.W;
@@ -463,13 +555,14 @@ export class MundoN3 {
       c.malla.renderOrder = volando ? 5 : 0;
       const u = c.malla.material.uniforms;
       const p = volando && vuelo ? vuelo.p : 0;
+      const factorCinta = columna ? 0 : 1 - p;
       u.u_size.value.set(sx, sy);
       u.u_planeAspect.value = r.ancho / r.alto;
-      u.u_corner.value = (ESQUINA_REM * this.pista.rem * (1 - p)) / r.alto;
+      u.u_corner.value = (esquinaRem * this.pista.rem * (1 - p)) / r.alto;
       u.u_dent.value = HUECO_HOVER * sy;
-      u.u_hover.value = c.hover.v;
-      u.u_sheetP.value = 1 - p;
-      u.u_shade.value = 1 - p;
+      u.u_hover.value = columna ? 0 : c.hover.v;
+      u.u_sheetP.value = factorCinta;
+      u.u_shade.value = factorCinta;
       u.u_scrim.value = c.datos.slug ? 1 - p : 0;
       u.u_overlayA.value = 1 - p;
       u.u_alpha.value = volando ? 1 : c.alfa.v;
@@ -479,9 +572,9 @@ export class MundoN3 {
         (uc.u_centro.value as THREE.Vector2).set(cx, cy);
         (uc.u_size.value as THREE.Vector2).set(sx, sy);
         uc.u_escala.value = sy / ALTO_TARJETA;
-        uc.u_hover.value = c.hover.v;
+        uc.u_hover.value = columna ? 0 : c.hover.v;
         uc.u_dent.value = HUECO_HOVER * sy;
-        uc.u_sheetP.value = 1 - p;
+        uc.u_sheetP.value = factorCinta;
         uc.u_alpha.value = u.u_alpha.value;
       }
     }
@@ -494,7 +587,7 @@ export class MundoN3 {
     this.sucio = false;
     const rt = this.ajustarRT();
     const pase = this.asegurarPase(rt);
-    if (this.piso.visible) this.piso.dibujarReflejo(renderer, this.escena, this.camara);
+    if (this.pista.modo !== 'columna' && this.piso.visible) this.piso.dibujarReflejo(renderer, this.escena, this.camara);
     renderer.setRenderTarget(rt);
     renderer.render(this.escena, this.camara);
     renderer.setRenderTarget(null);
@@ -504,12 +597,50 @@ export class MundoN3 {
   // ---------- Animaciones ----------
 
   /**
-   * Entrada de K19: las tarjetas llegan desde ±0,5 ventanas, escalonadas desde la más cercana al centro.
+   * Entrada de K19: en cinta las tarjetas llegan desde ±0,5 ventanas; en columna entran con fundido
+   * escalonado desde el centro vertical, sin piso y con el velo entrando (K7).
    * `quieta` es la tarjeta que acaba de volar de regreso desde el caso: se queda en su sitio.
    */
   entrar(quieta = -1): Promise<void> {
     const ww = this.pista.ancho;
+    const wh = this.pista.alto;
+    const columna = this.pista.modo === 'columna';
     this.iniciado = true;
+    if (columna) {
+      this.piso.aparicion.v = 1;
+      this.veloObjetivo = 1;
+      if (this.reducido()) {
+        this.veloAlfa = 1;
+        this.sucio = true;
+        return Promise.resolve();
+      }
+      const orden = this.cartas
+        .map((_, i) => ({ i, d: Math.abs(this.pista.rects[i].arriba + this.pista.rects[i].alto / 2 - wh / 2) }))
+        .filter(({ i }) => i !== quieta)
+        .sort((a, b) => a.d - b.d);
+      return new Promise<void>((listo) => {
+        if (orden.length === 0) {
+          this.sucio = true;
+          listo();
+          return;
+        }
+        orden.forEach(({ i }, lugar) => {
+          const c = this.cartas[i];
+          c.alfa.v = 0;
+          gsap.to(c.alfa, {
+            v: 1,
+            duration: ENTRADA_COLUMNA_DURACION,
+            delay: ENTRADA_ESCALONADO * lugar,
+            ease: 'power1.out',
+            onUpdate: () => {
+              this.sucio = true;
+            },
+            onComplete: lugar === orden.length - 1 ? listo : undefined,
+          });
+        });
+        this.sucio = true;
+      });
+    }
     if (this.reducido()) {
       // Sin entrada: todo queda en su sitio de una vez
       this.piso.aparicion.v = 1;
@@ -660,6 +791,8 @@ export class MundoN3 {
     }
     gsap.killTweensOf(this.piso.aparicion);
     this.geometria.dispose();
+    this.veloGeo.dispose();
+    this.veloMat.dispose();
     this.vacia.dispose();
     this.piso.dispose();
     if (this.pase) {

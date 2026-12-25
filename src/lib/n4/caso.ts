@@ -11,7 +11,7 @@
  */
 import gsap from 'gsap';
 import { ro } from '@/lib/n3/curva-ro';
-import { rectTarjetaCentrada } from '@/lib/n3/medidas';
+import { esquinaTarjetaCentrada, rectTarjetaCentrada } from '@/lib/n3/medidas';
 import {
   alEntregarVueloIda,
   llegueVolandoA,
@@ -25,7 +25,7 @@ import type { ConfigMundo, EstadoMundo, MundoN4 } from '@/lib/three/n4/mundo';
 import { Anillo } from './anillo';
 import { barrer, quitarBarrido } from './barrido';
 import { opacidadDelPaso } from './cristales';
-import { aperturaN4, desplazamientoN4, fotoCentradaN4, n4Apilado, remN4 } from '@/lib/unidad';
+import { aperturaN4, desplazamientoN4, enColumna, fotoCentradaN4, n4Apilado, remN4 } from '@/lib/unidad';
 import { armadoApilado, disposicion, type Disposicion } from './geometria';
 import { TIPOS_PASO, type PasoVista } from './historia';
 import { LARGO_DS, LARGO_GALERIA, posHistoria, presenciaDS, primerResultadoFinal, tamanoTituloDSApilado, totalTramos, tramoDelPaso, tramosDeAnclas } from './design-system';
@@ -604,6 +604,18 @@ export class CasoN4 {
     terminarVueloIda();
     this.esperandoRelevo = false;
     if (this.mundo) this.mundo.sucio = true;
+    this.enfocarAlAterrizar();
+  }
+
+  /**
+   * En vertical, al terminar el vuelo de ida el foco llega al caso (T50): al artículo, que no se recorre con Tab y no
+   * dibuja anillo, así el primer Tab sigue llevando a «← Volver». No se lo quita a un control del caso que ya lo tenga.
+   * En horizontal el vuelo queda como estaba (T50, «nada cambia en horizontal»).
+   */
+  private enfocarAlAterrizar(): void {
+    if (this.destruido || !this.angosto || this.act.contains(document.activeElement)) return;
+    if (!this.act.hasAttribute('tabindex')) this.act.tabIndex = -1;
+    this.act.focus({ preventScroll: true });
   }
 
   private rectFoto() {
@@ -961,8 +973,8 @@ export class CasoN4 {
   }
 
   /**
-   * «← Volver», Esc o el atrás del navegador: la foto vuela hasta la pose de su tarjeta en la cinta en
-   * 1,0 s con la curva «ro», recalculando la pose cada cuadro; el texto, los cristales, el anillo y las
+   * «← Volver», Esc o el atrás del navegador: la foto vuela hasta la pose de su tarjeta en la cinta (o en la
+   * columna, en vertical) en 1,0 s con la curva «ro», recalculando la pose cada cuadro; el texto, los cristales, el anillo y las
    * cortinas se apagan en 0,3 s. Se resuelve al aterrizar; después se navega al mundo.
    */
   volarDeRegreso(): Promise<void> {
@@ -977,7 +989,9 @@ export class CasoN4 {
       gsap.to(apagables, { opacity: 0, duration: APAGADO_REGRESO, ease: 'power1.out', overwrite: true });
       gsap.to(this.alfas, { fondo: 0, cristales: 0, duration: APAGADO_REGRESO, ease: 'power1.out', overwrite: true });
       const aspecto = Number(this.act.dataset.aspectoPortada) || N4_MEDIO.proporcion;
-      mundo.prepararRegreso(rectTarjetaCentrada(window.innerWidth, window.innerHeight, aspecto), this.remPx());
+      // A la tarjeta centrada en la cinta o, en vertical, en la columna (T50): el caso queda al centro al volver (D6 de T40)
+      const [w, h] = [window.innerWidth, window.innerHeight];
+      mundo.prepararRegreso(rectTarjetaCentrada(w, h, aspecto), esquinaTarjetaCentrada(w, h, this.remPx()), enColumna(w, h));
       const contenedor = this.opc.contenedor;
       await new Promise<void>((resolver) => {
         const estado = { v: 0 };

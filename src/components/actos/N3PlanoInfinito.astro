@@ -2,7 +2,7 @@
 /**
  * Componente del Acto N3 — el mundo de la disciplina, calcado de Landberg (T30).
  *
- * La pista es una fila de 7 tarjetas en bucle: los casos reales y el resto «Próximamente». Son
+ * La pista es un grupo de 3 tarjetas que se repite en bucle (T46): los casos reales y «Próximamente». Son
  * elementos DOM de verdad (enfocables, con enlace) cuya posición alimenta al mundo WebGL; con WebGL
  * su contenido no se ve (lo dibuja la cinta), sin WebGL se ve como una fila de tarjetas.
  * HUD en tres esquinas: volver (arriba-izq), disciplina (arriba-der), cantidad (abajo-der).
@@ -10,22 +10,30 @@
 import type { CollectionEntry } from 'astro:content';
 import { conBase, conMedia } from '@/lib/rutas';
 import { tituloN4 } from '@/lib/n4/portada';
+import { COLUMNA_ANCHO_MAX } from '@/lib/unidad';
 
 interface Props {
   disciplina?: CollectionEntry<'disciplinas'>['data'];
   proyectos?: CollectionEntry<'proyectos'>[];
 }
 
-// Las tarjetas del bucle (decisión del autor, 2026-09-29): 7 por disciplina
-const TARJETAS_DEL_BUCLE = 7;
+// El bucle es un grupo que se repite (autor, 2026-10-20; T46): los casos y «Próximamente» hasta completar 3
+const TARJETAS_DEL_GRUPO = 3;
+// El grupo se repite hasta llegar a 6 tarjetas, para que la cinta sea más larga que la pantalla y no se vea el envolvido
+const TARJETAS_MINIMAS = 6;
 // Proporción de las tarjetas «Próximamente» (las de solo texto)
 const ASPECTO_BLOQUEADA = 16 / 9;
 
 const { disciplina, proyectos = [] } = Astro.props;
 const volverUrl = disciplina ? conBase(`#${disciplina.slug}`) : conBase('');
 
-const reales = proyectos.slice(0, TARJETAS_DEL_BUCLE);
-const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
+const grupo: (CollectionEntry<'proyectos'> | null)[] = [
+  ...proyectos,
+  ...Array.from({ length: Math.max(0, TARJETAS_DEL_GRUPO - proyectos.length) }, () => null),
+];
+const vueltas = Math.max(1, Math.ceil(TARJETAS_MINIMAS / grupo.length));
+// La primera vuelta es el original; las demás son copias: se ven y se tocan, pero no se enfocan ni se leen
+const cinta = Array.from({ length: vueltas }, (_, v) => grupo.map((p) => ({ p, copia: v > 0 }))).flat();
 ---
 
 {disciplina ? (
@@ -36,6 +44,8 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
     data-level="N3"
     data-discipline={disciplina.slug}
     data-velocidad="0"
+    data-abultamiento="0"
+    style={`--n3-col-max: ${COLUMNA_ANCHO_MAX}px`}
   >
     <!-- HUD en las tres esquinas (spec § 5): medidas de Landberg en rem -->
     <aside data-n3-hud class="n3-hud" aria-label="Navegación del mundo">
@@ -58,7 +68,23 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
 
     <!-- La pista: cada tarjeta lleva en su transform su posición envuelta en el bucle -->
     <div class="n3-pista" data-n3-etiquetas role="group" aria-label="Proyectos de la disciplina">
-      {reales.map((p) => {
+      {cinta.map(({ p, copia }) => {
+        if (!p) {
+          return (
+            <article
+              class="n3-tarjeta n3-bloqueada"
+              data-n3-tarjeta
+              data-bloqueada
+              data-copia={copia ? '' : undefined}
+              aria-hidden={copia ? 'true' : undefined}
+              data-titulo="Próximamente"
+              data-aspecto={ASPECTO_BLOQUEADA}
+              style={`--n3-aspecto: ${ASPECTO_BLOQUEADA}`}
+            >
+              <p class="n3-proximamente">Próximamente</p>
+            </article>
+          );
+        }
         const portada = p.data.portada;
         const aspecto = portada.width / portada.height;
         // Lo que se corre la foto del caso si su título no cabe antes de ella (T42, 2026-10-24): el vuelo aterriza ahí
@@ -68,6 +94,8 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
           <article
             class="n3-tarjeta"
             data-n3-tarjeta
+            data-copia={copia ? '' : undefined}
+            aria-hidden={copia ? 'true' : undefined}
             data-titulo={p.data.titulo}
             data-aspecto={aspecto}
             data-n4-corrimiento={corrimiento ? corrimiento.toFixed(3) : undefined}
@@ -89,23 +117,12 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
               class="n3-enlace"
               data-slug={p.data.slug}
               draggable="false"
+              tabindex={copia ? -1 : undefined}
               aria-label={`Entrar al caso de estudio: ${p.data.titulo}`}
             ></a>
           </article>
         );
       })}
-      {Array.from({ length: bloqueadas }, () => (
-        <article
-          class="n3-tarjeta n3-bloqueada"
-          data-n3-tarjeta
-          data-bloqueada
-          data-titulo="Próximamente"
-          data-aspecto={ASPECTO_BLOQUEADA}
-          style={`--n3-aspecto: ${ASPECTO_BLOQUEADA}`}
-        >
-          <p class="n3-proximamente">Próximamente</p>
-        </article>
-      ))}
     </div>
   </section>
 ) : (
@@ -116,6 +133,7 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
   import { navigate } from 'astro:transitions/client';
   import { transicionConRespaldo } from '@/lib/navigation/instancia';
   import { precargar } from '@/lib/navigation/precarga';
+  import { enColumna } from '@/lib/unidad';
   import type { ThreeSceneManager } from '@/lib/three/scene-manager';
   import type { ControladorN3, TarjetaDom } from '@/lib/three/n3/controlador';
 
@@ -162,6 +180,19 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
     const control = new AbortController();
     controlN3 = control;
     const { signal } = control;
+
+    // El modo se publica enseguida para que el respaldo sin WebGL y el primer pintado ya usen columna en vertical
+    const sincronizarModo = () => {
+      act.dataset.modo = enColumna(window.innerWidth, window.innerHeight) ? 'columna' : 'cinta';
+    };
+    sincronizarModo();
+    window.addEventListener(
+      'resize',
+      () => {
+        if (!controlador) sincronizarModo();
+      },
+      { signal }
+    );
 
     const volverBtn = act.querySelector<HTMLAnchorElement>('[data-n3-volver]');
     const canvasContainer = document.getElementById('webgl-canvas-container');
@@ -231,22 +262,85 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
     // navega al clic, así su texto entra mientras la pieza todavía vuela (como Landberg). Sin vuelo
     // (movimiento reducido, sin WebGL o ventana angosta) se navega directo.
     if (pista) {
+      let navegando = false;
+      const abrirEnlace = (enlace: HTMLAnchorElement) => {
+        if (navegando) return;
+        navegando = true;
+        const slug = enlace.dataset.slug;
+        if (!slug) {
+          navigate(enlace.href);
+          return;
+        }
+        try {
+          sessionStorage.setItem('n3_active_project', slug);
+        } catch {}
+        // La pieza vuela desde la tarjeta tocada, sea el original o su copia
+        if (controlador?.abrirCaso(slug, enlace.closest<HTMLElement>('[data-n3-tarjeta]'))) llegadaDeVuelo = true;
+        irAlCaso(slug, enlace.href);
+      };
+
+      let toqueEnlace: { enlace: HTMLAnchorElement; x: number; y: number; movio: boolean } | null = null;
+      let clicTrasToque = false;
+
+      pista.addEventListener(
+        'touchstart',
+        (e) => {
+          clicTrasToque = false;
+          if (act.dataset.modo !== 'columna' || e.touches.length !== 1) {
+            toqueEnlace = null;
+            return;
+          }
+          const enlace = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[data-slug]') : null;
+          if (!enlace) {
+            toqueEnlace = null;
+            return;
+          }
+          toqueEnlace = { enlace, x: e.touches[0].clientX, y: e.touches[0].clientY, movio: false };
+        },
+        { passive: true, signal }
+      );
+
+      pista.addEventListener(
+        'touchmove',
+        (e) => {
+          if (!toqueEnlace || toqueEnlace.movio || e.touches.length === 0) return;
+          const dx = e.touches[0].clientX - toqueEnlace.x;
+          const dy = e.touches[0].clientY - toqueEnlace.y;
+          if (Math.hypot(dx, dy) > 4) toqueEnlace.movio = true;
+        },
+        { passive: true, signal }
+      );
+
+      pista.addEventListener(
+        'touchend',
+        () => {
+          const t = toqueEnlace;
+          toqueEnlace = null;
+          if (!t || t.movio || act.dataset.modo !== 'columna') return;
+          // Si el navegador sintetiza el click, este respaldo no hace nada; si lo omite tras un arrastre, abre igual
+          window.setTimeout(() => {
+            if (!signal.aborted && !clicTrasToque && !navegando) abrirEnlace(t.enlace);
+          }, 80);
+        },
+        { passive: true, signal }
+      );
+
+      pista.addEventListener(
+        'touchcancel',
+        () => {
+          toqueEnlace = null;
+        },
+        { passive: true, signal }
+      );
+
       pista.addEventListener(
         'click',
         (e) => {
           const enlace = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[data-slug]') : null;
           if (!enlace || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          clicTrasToque = true;
           e.preventDefault();
-          const slug = enlace.dataset.slug;
-          if (!slug) {
-            navigate(enlace.href);
-            return;
-          }
-          try {
-            sessionStorage.setItem('n3_active_project', slug);
-          } catch {}
-          if (controlador?.abrirCaso(slug)) llegadaDeVuelo = true;
-          irAlCaso(slug, enlace.href);
+          abrirEnlace(enlace);
         },
         { signal }
       );
@@ -390,6 +484,7 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
   }
 
   .n3-hud-texto {
+    display: inline-block;
     font-family: var(--fuente-texto);
     font-size: max(var(--letra-min), var(--n3-rem));
     font-weight: 500;
@@ -543,7 +638,68 @@ const bloqueadas = Math.max(0, TARJETAS_DEL_BUCLE - reales.length);
     color: var(--color-texto-claro);
   }
 
+  /* Sin WebGL no hay bucle que disimular: la copia del grupo no se muestra */
+  .n3-sin-webgl .n3-tarjeta[data-copia] {
+    display: none;
+  }
+
   .n3-sin-webgl .n3-bloqueada {
     background-color: var(--color-texto-oscuro);
+  }
+
+  /* Modo columna vertical (T40): Landberg en celular, con tope de 640 px centrado en tablet (K1, K2, K8, A14) */
+  .n3-escenario[data-modo="columna"] {
+    --n3-rem: calc(min(100vw, var(--n3-col-max)) / 39);
+  }
+
+  /* El movimiento es propio solo mientras está la columna con WebGL: nunca se toca html ni body (D8) */
+  .n3-escenario[data-modo="columna"]:not(.n3-sin-webgl) {
+    touch-action: none;
+  }
+
+  .n3-escenario[data-modo="columna"]:not(.n3-sin-webgl) .n3-pista {
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  .n3-escenario[data-modo="columna"] .n3-esq-arriba-izq {
+    top: calc(2.5 * var(--n3-rem));
+    left: calc(4 * var(--n3-rem));
+  }
+
+  .n3-escenario[data-modo="columna"] .n3-esq-arriba-der {
+    top: calc(2.5 * var(--n3-rem));
+    right: calc(4 * var(--n3-rem));
+  }
+
+  .n3-escenario[data-modo="columna"] .n3-esq-abajo-der {
+    bottom: calc(2.5 * var(--n3-rem));
+    right: calc(4 * var(--n3-rem));
+  }
+
+  .n3-escenario[data-modo="columna"] .n3-tarjeta {
+    top: 0;
+    left: 0;
+    width: calc(min(100vw, var(--n3-col-max)) - 4 * var(--n3-rem));
+    height: auto;
+    border-radius: calc(1.5 * var(--n3-rem));
+    transform: translate3d(0, 0, 0);
+  }
+
+  .n3-escenario[data-modo="columna"] .n3-titulo,
+  .n3-escenario[data-modo="columna"] .n3-proximamente {
+    left: var(--n3-rem);
+    bottom: var(--n3-rem);
+    font-size: max(var(--letra-min), calc(1.6 * var(--n3-rem)));
+  }
+
+  /* Respaldo sin WebGL en vertical: columna con scroll normal de la página */
+  .n3-sin-webgl[data-modo="columna"] .n3-pista {
+    flex-direction: column;
+    align-items: center;
+    gap: calc(2 * var(--n3-rem));
+    padding: calc(16 * var(--n3-rem)) calc(2 * var(--n3-rem));
+    overflow-x: hidden;
+    overflow-y: visible;
   }
 </style>

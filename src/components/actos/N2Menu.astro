@@ -187,16 +187,21 @@ const primeraDisciplina = metadatosDisciplinas[0];
     pointer-events: none !important;
   }
 
-  /* La unidad del responsive (T39) en la barra y la pastilla. Solo en vertical (alto ≥ ancho) el N2 queda como
-     estaba: lo rehace T41, y escalar la barra por el ancho de un celular la dejaría de 9 px. En horizontal, también
-     bajo 769 (celular acostado, 667 × 375), escala con la unidad (autor, 2026-10-10); la letra mínima y las áreas
-     de toque ya lo cubren. */
+  /* La unidad del responsive (T39) en la barra y la pastilla. Solo en vertical (`data-modo-n2`, alto > ancho) el
+     N2 usa 1 px: escalar la barra por el ancho de un celular la dejaría de 9 px. En lo demás, también bajo 769
+     (celular acostado, 667 × 375), escala con la unidad (autor, 2026-10-10); la letra mínima y las áreas de toque ya
+     lo cubren. Sigue al modo y no a `orientation`: una ventana cuadrada es `portrait` para el CSS y `acostado` para
+     el N2 (T41 · E4). La media query solo cubre el primer pintado, antes de que el script publique el modo. */
   :global(:root) {
     --n2-u: var(--u);
   }
 
+  .n2-seccion[data-modo-n2="vertical"] {
+    --n2-u: 1px;
+  }
+
   @media (orientation: portrait) {
-    :global(:root) {
+    .n2-seccion:not([data-modo-n2]) {
       --n2-u: 1px;
     }
   }
@@ -600,10 +605,8 @@ const primeraDisciplina = metadatosDisciplinas[0];
   /* En horizontal, el texto de la esquina inferior izquierda se parte en renglones antes de llegar a la barra, que
      está centrada: queda entre los dos al menos el aire de 1440 × 900 (52 px) por la unidad. A 1440 × 900 el texto
      cabe entero y no cambia. En vertical lo rehace T41. */
-  @media (orientation: landscape) {
-    .n2-instruccion {
-      max-width: max(4rem, calc(50vw - var(--n2-barra-ancho) / 2 - var(--espacio-lg) - 52 * var(--n2-u)));
-    }
+  .n2-seccion:not([data-modo-n2="vertical"]) .n2-instruccion {
+    max-width: max(4rem, calc(50vw - var(--n2-barra-ancho) / 2 - var(--espacio-lg) - 52 * var(--n2-u)));
   }
 
   .n2-cta:hover,
@@ -631,38 +634,177 @@ const primeraDisciplina = metadatosDisciplinas[0];
     height: 3px;
   }
 
-  @media (max-width: 768px) {
-    .n2-titular {
-      top: 50px;
-      font-size: clamp(2.5rem, 13vw, 4.5rem);
+  /* T41 · Vertical: titular a todo el ancho, barra en una fila y HUD arriba sin cruces. Las cifras salen del contrato
+     (FilmLayout las pasa: `N2_TITULAR_*` de lib/n2/config.ts y lib/unidad.ts). Celular o tablet lo decide el script con
+     `N2_TABLET_DESDE` (`data-n2-ancho`), porque una media query no puede leer ese valor. */
+  :global(body[data-modo-n2="vertical"]) .n2-titular {
+    top: calc(var(--n2-titular-arriba-celular) * 100vh - var(--n2-titular-subida));
+    width: var(--n2-titular-ancho);
+    font-size: var(--n2-titular-letra);
+  }
+
+  @supports (height: 100dvh) {
+    :global(body[data-modo-n2="vertical"]) .n2-titular {
+      top: calc(var(--n2-titular-arriba-celular) * 100dvh - var(--n2-titular-subida));
     }
-    .n2-control {
-      bottom: var(--espacio-md);
-      flex-direction: column;
-      gap: var(--espacio-xs);
-      padding: var(--espacio-xs) var(--espacio-sm);
+  }
+
+  :global(body[data-modo-n2="vertical"][data-n2-ancho="tablet"]) .n2-titular {
+    top: calc(var(--n2-titular-arriba-tablet) * 100vh - var(--n2-titular-subida));
+  }
+  @supports (height: 100dvh) {
+    :global(body[data-modo-n2="vertical"][data-n2-ancho="tablet"]) .n2-titular {
+      top: calc(var(--n2-titular-arriba-tablet) * 100dvh - var(--n2-titular-subida));
     }
-    /* En columna, «Entrar al mundo» queda debajo de las flechas: sus áreas de toque no se pisan si las flechas
-       crecen hacia arriba (hacia el nombre) y el enlace, hacia abajo (T39). */
-    .n2-control-btn {
-      --toque-dy: calc(-1 * max(0px, (var(--toque-area) - var(--flecha)) / 2));
-    }
-    /* El enlace lo reescribe el script con innerHTML, sin el atributo de ámbito de Astro: por eso :global */
-    :global(.n2-control-link) {
-      --toque-dy: 4px;
-    }
-    .n2-hud-arriba-izq,
-    .n2-hud-abajo-izq,
-    .n2-hud-abajo-der {
-      display: none;
-    }
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-hud-arriba-izq {
+    display: block;
+    top: calc(20px * var(--n2-k, 1));
+    left: calc(16px * var(--n2-k, 1));
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-hud-abajo-der {
+    display: block;
+    top: calc(20px * var(--n2-k, 1));
+    bottom: auto;
+    right: calc(16px * var(--n2-k, 1));
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-hud-centro-arriba {
+    top: calc(26px * var(--n2-k, 1));
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-hud-abajo-izq {
+    display: block;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: auto;
+    top: calc(48px * var(--n2-k, 1));
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-marca,
+  .n2-seccion[data-modo-n2="vertical"] .n2-cta,
+  .n2-seccion[data-modo-n2="vertical"] .n2-instruccion {
+    font-size: calc(12px * var(--n2-k, 1));
+    max-width: none;
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-menu-accesible {
+    top: calc(76px * var(--n2-k, 1));
+    width: 92vw;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-btn-ir {
+    min-width: var(--toque-area);
+    min-height: var(--toque-area);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-control {
+    flex-direction: row;
+    gap: calc(var(--n2-barra-separacion) * var(--n2-k, 1));
+    padding: calc(var(--n2-barra-relleno-v) * var(--n2-k, 1)) calc(var(--n2-barra-relleno-der) * var(--n2-k, 1))
+      calc(var(--n2-barra-relleno-v) * var(--n2-k, 1)) calc(var(--n2-barra-relleno-izq) * var(--n2-k, 1));
+    bottom: calc(var(--n2-barra-abajo) * var(--n2-k, 1));
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-control-thumb {
+    width: calc(var(--n2-barra-miniatura) * var(--n2-k, 1));
+    height: calc(var(--n2-barra-miniatura) * var(--n2-k, 1));
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-control-nombre {
+    width: auto;
+    min-width: 9.6em;
+    font-size: calc(var(--n2-barra-letra) * var(--n2-k, 1));
+    text-align: left;
+  }
+
+  /* Con «Próximamente» (el nombre ya fija el ancho de la barra con «Entrar», que no cambia), el ancho mínimo del nombre
+     baja para que la barra quepa con margen a 320 × 568 (E6). */
+  .n2-seccion[data-modo-n2="vertical"][data-n2-accion="proximamente"] .n2-control-nombre {
+    min-width: 7.6em;
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-control-flechas {
+    gap: var(--espacio-3xs);
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-control-btn {
+    --flecha: calc(var(--n2-barra-flecha) * var(--n2-k, 1));
+    font-size: max(var(--letra-min), calc(18px * var(--n2-k, 1)));
+    --toque-dy: 0px;
+  }
+
+  .n2-seccion[data-modo-n2="vertical"] .n2-control-accion {
+    min-width: 0;
+    padding-left: calc(var(--n2-barra-relleno-izq) * var(--n2-k, 1));
+  }
+
+  /* «Próximamente» lo escribe el script con innerHTML: sin el atributo de ámbito de Astro, por eso `:global` (E5) */
+  .n2-seccion[data-modo-n2="vertical"] :global(.n2-control-link),
+  .n2-seccion[data-modo-n2="vertical"] :global(.n2-control-proximamente) {
+    font-size: calc(var(--n2-barra-letra) * var(--n2-k, 1));
+    line-height: 1;
+    --toque-dy: 0px;
+  }
+
+  /* Celular acostado (bajo 769 de ancho): barra en una fila con «Entrar»; titular y HUD como computador. «Bajo 769» lo
+     decide el script con `N2_TABLET_DESDE` (`data-n2-ancho`); `:where` deja la especificidad como la de la media query. */
+  /* «Juega con el anillo» no entra: caería sobre el personaje corrido. El HUD queda como el del computador,
+     que bajo 769 la esconde (maqueta ajustes/a1/2-667x375.jpg; T41 · E5). En vertical sí va (requisito 6). */
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) .n2-hud-abajo-izq {
+    display: none;
+  }
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) .n2-control {
+    flex-direction: row;
+    gap: var(--n2-barra-separacion);
+    padding: var(--n2-barra-relleno-v) var(--n2-barra-relleno-der) var(--n2-barra-relleno-v) var(--n2-barra-relleno-izq);
+    bottom: var(--n2-barra-abajo);
+  }
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) .n2-control-thumb {
+    width: var(--n2-barra-miniatura);
+    height: var(--n2-barra-miniatura);
+  }
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) .n2-control-nombre {
+    width: auto;
+    min-width: 9.6em;
+    font-size: var(--n2-barra-letra);
+    text-align: left;
+  }
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"])[data-n2-accion="proximamente"] .n2-control-nombre {
+    min-width: 7.6em;
+  }
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) .n2-control-btn {
+    --flecha: var(--n2-barra-flecha);
+    font-size: 18px;
+    --toque-dy: 0px;
+  }
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) .n2-control-accion {
+    min-width: 0;
+    padding-left: var(--n2-barra-relleno-izq);
+  }
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) :global(.n2-control-link),
+  .n2-seccion[data-modo-n2="acostado"]:where([data-n2-ancho="celular"]) :global(.n2-control-proximamente) {
+    font-size: var(--n2-barra-letra);
+    line-height: 1;
+    --toque-dy: 0px;
   }
 </style>
 
 <script>
   import { navigate } from 'astro:transitions/client';
   import gsap from 'gsap';
-  import { ORDERED_SLUGS, obtenerClipReposo } from '@/lib/n2/config';
+  import { N2_CLIC_SINTETICO_MS, N2_COPIA_COLOR, ORDERED_SLUGS, obtenerClipReposo, obtenerPosterVertical } from '@/lib/n2/config';
+  import { N2_DEDO, N2_TABLET_DESDE, factorN2Vertical, modoN2 } from '@/lib/unidad';
   import { obtenerNavegacion, transicionConRespaldo } from '@/lib/navigation/instancia';
   import { conBase, conMedia } from '@/lib/rutas';
   import { obtenerLenis } from '@/lib/pelicula/lenis';
@@ -701,6 +843,7 @@ const primeraDisciplina = metadatosDisciplinas[0];
 
   function cleanupN2Act() {
     document.documentElement.removeAttribute('data-n2-hover');
+    delete document.body.dataset.modoN2;
     if (currentAbortController) {
       currentAbortController.abort();
       currentAbortController = null;
@@ -771,10 +914,18 @@ const primeraDisciplina = metadatosDisciplinas[0];
 
     const sceneManager = getThreeSceneManager();
 
-    if (canvasContainer) {
+    const conWebGL =
+      !!canvasContainer &&
       sceneManager.setupN2Menu(canvasContainer, metadatos, disciplinaActiva, () => {
         raiz.dataset.n2Estado = 'reposo';
       });
+    // Sin WebGL nadie hace la entrada del titular (nace con opacity 0): se ve mientras el N2 está a la vista
+    if (!conWebGL && titularMenu) {
+      const mostrarTitular = (nivel: string | undefined) => {
+        titularMenu.style.opacity = nivel === 'N2' ? '1' : '0';
+      };
+      const desuscribirTitular = navInst.subscribe((estado) => mostrarTitular(estado.currentLevel));
+      signal.addEventListener('abort', () => desuscribirTitular());
     }
 
     // ¿El cilindro ya está formado? Entrando directo al N2 (o al hash de una disciplina) sí; entrando por el
@@ -784,7 +935,169 @@ const primeraDisciplina = metadatosDisciplinas[0];
       document.body.dataset.currentLevel === 'N2' ||
       (ORDERED_SLUGS as readonly string[]).includes(hashInicial) ||
       hashInicial === 'disciplinas';
+    // ---- El color de la página copia el del video durante el cambio (T41 · E1, decisión del autor, 2026-12-04) ----
+    // En vertical y acostado se ve la caja del video sobre el fondo de la capa. Mientras corre el clip de un cambio, ese
+    // fondo copia el color de una zona del video que es solo fondo (`N2_COPIA_COLOR`), cuadro a cuadro, para que cambie en
+    // el mismo cuadro que el clip. Al terminar o cortarse el clip, el fondo vuelve a `fondoMenu` de la disciplina asentada.
+    let copiaActiva = false;
+    // Número de la copia vigente: un `play()` rechazado de un clip viejo no debe soltar la copia del clip nuevo
+    let copiaNumero = 0;
+    let copiaSoltar: (() => void) | null = null;
+    let copiaLector: (() => string | null) | null | undefined;
+
+    /** El lector del color de la zona: un canvas pequeño. `null` si el navegador no deja leer el video. */
+    const crearLectorColor = (): (() => string | null) | null => {
+      if (!videoElement) return null;
+      const lado = N2_COPIA_COLOR.ladoPx;
+      const lienzo = document.createElement('canvas');
+      lienzo.width = lado;
+      lienzo.height = lado;
+      const ctx = lienzo.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      const { zona } = N2_COPIA_COLOR;
+      return () => {
+        const ancho = videoElement.videoWidth;
+        const alto = videoElement.videoHeight;
+        if (!ancho || !alto || videoElement.readyState < 2) return null;
+        ctx.drawImage(videoElement, zona.x * ancho, zona.y * alto, zona.ancho * ancho, zona.alto * alto, 0, 0, lado, lado);
+        const px = ctx.getImageData(0, 0, lado, lado).data;
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          r += px[i];
+          g += px[i + 1];
+          b += px[i + 2];
+        }
+        const n = px.length / 4;
+        return `rgb(${Math.round(r / n)}, ${Math.round(g / n)}, ${Math.round(b / n)})`;
+      };
+    };
+
+    /** ¿Se puede copiar el color en este momento? Modo con caja visible, y el navegador deja leer el video. */
+    const copiaPosible = () => {
+      const modo = raiz.dataset.modoN2;
+      if (!capaVideo || !videoElement || (modo !== 'vertical' && modo !== 'acostado')) return false;
+      if (copiaLector === undefined) {
+        try {
+          copiaLector = crearLectorColor();
+          copiaLector?.();
+        } catch {
+          copiaLector = null;
+        }
+      } else if (copiaLector) {
+        try {
+          copiaLector();
+        } catch {
+          copiaLector = null;
+        }
+      }
+      return !!copiaLector;
+    };
+
+    const ponerFondoDeReposo = (slug: DisciplineSlug) => {
+      const fondo = metaMap.get(slug)?.fondoMenu;
+      if (capaVideo && fondo) capaVideo.style.backgroundColor = fondo;
+    };
+
+    /** Suelta el bucle sin tocar el color (quien lo llama decide qué fondo queda). */
+    const soltarCopiaColor = () => {
+      copiaSoltar?.();
+      copiaSoltar = null;
+      copiaActiva = false;
+    };
+
+    /** Termina la copia y deja el fondo en `fondoMenu` de la disciplina asentada. */
+    const terminarCopiaColor = () => {
+      if (!copiaActiva) return;
+      soltarCopiaColor();
+      ponerFondoDeReposo(disciplinaActiva);
+    };
+
+    /** Reclama el fondo para la copia (la interfaz deja de escribirlo) antes de que el clip nuevo arranque. */
+    const reclamarFondoParaCopia = () => {
+      soltarCopiaColor();
+      copiaActiva = true;
+      copiaNumero += 1;
+      return copiaNumero;
+    };
+
+    /** Arranca el bucle de lectura; el clip ya está en marcha. Cada cuadro del video escribe el fondo de la capa. */
+    const iniciarCopiaColor = () => {
+      if (!copiaActiva || !videoElement || !capaVideo) return;
+      const video = videoElement;
+      const capa = capaVideo;
+      let vivo = true;
+      let idCuadro = 0;
+      let ultima = -Infinity;
+      const separacionMs = 1000 / N2_COPIA_COLOR.maxPorSegundo;
+      // Con `requestVideoFrameCallback` se lee en el cuadro mismo del video; si no existe, en cada tic del reloj único
+      // (gsap.ticker, D2)
+      const conRvfc = typeof video.requestVideoFrameCallback === 'function';
+      const programar = () => {
+        if (conRvfc) idCuadro = video.requestVideoFrameCallback(tic);
+      };
+      const tic = () => {
+        if (!vivo) return;
+        const ahora = performance.now();
+        if (ahora - ultima >= separacionMs) {
+          ultima = ahora;
+          try {
+            const color = copiaLector?.();
+            if (color) capa.style.backgroundColor = color;
+          } catch {
+            // El navegador no deja leer el video: se queda el fondo de hoy (`fondoMenu` de la disciplina asentada)
+            copiaLector = null;
+            terminarCopiaColor();
+            return;
+          }
+        }
+        programar();
+      };
+      const alTerminar = () => terminarCopiaColor();
+      // Respaldo: si pasada la duración del clip (más un margen) no llegó `ended`, se suelta la copia
+      let temporizadorRespaldo: ReturnType<typeof setTimeout> | undefined;
+      const armarRespaldo = () => {
+        clearTimeout(temporizadorRespaldo);
+        const dur = video.duration;
+        const ms =
+          Number.isFinite(dur) && dur > 0
+            ? dur * 1000 + N2_COPIA_COLOR.respaldoMargenMs
+            : N2_COPIA_COLOR.respaldoSinDuracionMs;
+        temporizadorRespaldo = setTimeout(alTerminar, ms);
+      };
+      video.addEventListener('ended', alTerminar);
+      video.addEventListener('error', alTerminar);
+      video.addEventListener('durationchange', armarRespaldo);
+      armarRespaldo();
+      copiaSoltar = () => {
+        vivo = false;
+        clearTimeout(temporizadorRespaldo);
+        video.removeEventListener('ended', alTerminar);
+        video.removeEventListener('error', alTerminar);
+        video.removeEventListener('durationchange', armarRespaldo);
+        if (conRvfc) video.cancelVideoFrameCallback?.(idCuadro);
+        else gsap.ticker.remove(tic);
+      };
+      if (conRvfc) programar();
+      else gsap.ticker.add(tic);
+    };
+    signal.addEventListener('abort', () => soltarCopiaColor());
+
+    /** El `poster` sigue a la disciplina asentada (el que se ve si el video pierde su cuadro). */
+    const fijarPoster = (slug: DisciplineSlug) => {
+      if (!videoElement) return;
+      if (raiz.dataset.modoN2 === 'vertical') {
+        videoElement.poster = obtenerPosterVertical(slug);
+      } else {
+        const poster = metaMap.get(slug)?.posterSrc;
+        if (poster) videoElement.poster = poster;
+      }
+    };
+
     const desuscribirNav = navInst.subscribe((estado) => {
+      // Al salir del N2 (al mundo, a «Sobre mí», al home) ya no hay clip que copiar
+      if (estado.currentLevel !== 'N2') terminarCopiaColor();
       if (estado.currentLevel === 'N2') {
         if (!cilindroFormado) {
           sceneManager.startRingToCylinderAnimation();
@@ -802,11 +1115,11 @@ const primeraDisciplina = metadatosDisciplinas[0];
 
     const fijarVideoReposo = (slug: DisciplineSlug) => {
       if (!videoElement) return;
-      const meta = metaMap.get(slug);
-      if (meta?.posterSrc) {
-        videoElement.poster = meta.posterSrc;
-      }
-      const clip = obtenerClipReposo(slug);
+      const esVertical = raiz.dataset.modoN2 === 'vertical';
+      soltarCopiaColor();
+      ponerFondoDeReposo(slug);
+      fijarPoster(slug);
+      const clip = obtenerClipReposo(slug, esVertical);
       videoElement.pause();
       const targetSrc = clip.src;
       const currentSrc = videoElement.currentSrc || videoElement.src;
@@ -864,9 +1177,41 @@ const primeraDisciplina = metadatosDisciplinas[0];
       }
     };
 
+    const esBarraCorta = () => {
+      const modo = raiz.dataset.modoN2;
+      return modo === 'vertical' || (modo === 'acostado' && window.innerWidth < N2_TABLET_DESDE);
+    };
+
+    const actualizarModoN2 = () => {
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const modoAnterior = raiz.dataset.modoN2;
+      const modo = modoN2(W, H);
+      const k = modo === 'vertical' ? factorN2Vertical(W) : 1;
+      raiz.dataset.modoN2 = modo;
+      document.body.dataset.modoN2 = modo;
+      // Celular o tablet según `N2_TABLET_DESDE`: el CSS no puede leer esa cifra en una media query (T41 · E4)
+      const ancho = W >= N2_TABLET_DESDE ? 'tablet' : 'celular';
+      raiz.dataset.n2Ancho = ancho;
+      document.body.dataset.n2Ancho = ancho;
+      document.documentElement.style.setProperty('--n2-k', String(k));
+      if (modoAnterior && modoAnterior !== modo) {
+        // Solo vertical y acostado copian el color: en los otros modos el video cubre la pantalla
+        if (modo !== 'vertical' && modo !== 'acostado') terminarCopiaColor();
+        actualizarControlUI(disciplinaActiva);
+        const clipSonando = videoElement && !videoElement.paused && !videoElement.ended && !videoElement.error;
+        if (!clipSonando) {
+          fijarVideoReposo(disciplinaActiva);
+        }
+      }
+    };
+
     const actualizarControlUI = (slug: DisciplineSlug) => {
       const meta = metaMap.get(slug);
       if (!meta) return;
+
+      // Mientras corre un clip en vertical o acostado, el fondo lo escribe la copia del color del video (T41 · E1)
+      if (!copiaActiva) ponerFondoDeReposo(slug);
 
       const controlEl = raiz.querySelector('[data-n2-control]') as HTMLElement | null;
       if (controlEl) {
@@ -883,7 +1228,8 @@ const primeraDisciplina = metadatosDisciplinas[0];
       }
       if (pastillaAccion) {
         if (meta.tieneMundo) {
-          pastillaAccion.innerHTML = `<a data-n2-entrar href="${conBase(`${slug}/`)}" class="n2-control-link tipo-rotulo toque" aria-label="Entrar al mundo de ${meta.nombre}">Entrar al mundo de ${meta.nombre}</a>`;
+          const textoAccion = esBarraCorta() ? 'Entrar' : `Entrar al mundo de ${meta.nombre}`;
+          pastillaAccion.innerHTML = `<a data-n2-entrar href="${conBase(`${slug}/`)}" class="n2-control-link tipo-rotulo toque" aria-label="Entrar al mundo de ${meta.nombre}">${textoAccion}</a>`;
           const enlace = pastillaAccion.querySelector('a');
           if (enlace) {
             enlace.addEventListener('click', (e) => {
@@ -894,6 +1240,8 @@ const primeraDisciplina = metadatosDisciplinas[0];
         } else {
           pastillaAccion.innerHTML = `<span class="n2-control-proximamente tipo-rotulo">Próximamente</span>`;
         }
+        // El CSS de la barra corta ajusta el ancho del nombre cuando la acción es «Próximamente» (E6)
+        raiz.dataset.n2Accion = meta.tieneMundo ? 'entrar' : 'proximamente';
       }
 
       menuBotones.forEach((btn) => {
@@ -942,44 +1290,18 @@ const primeraDisciplina = metadatosDisciplinas[0];
       });
     };
 
-    const cambiarADisciplina = (destinoSlug: DisciplineSlug, dir: 'next' | 'prev') => {
-      if (destinoSlug === disciplinaActiva) return;
+    // Cierra la transición que abrió el cambio de disciplina (`CYCLE_DISCIPLINE` pone el candado). La usan los dos
+    // caminos, la flecha (al terminar el giro) y el dedo (al sincronizar el clip), para que ninguno la deje abierta.
+    const cerrarTransicionN2 = () => {
+      obtenerNavegacion().completeTransition();
+    };
 
-      const desdeSlug = disciplinaActiva;
-      disciplinaActiva = destinoSlug;
-      raiz.dataset.n2Estado = 'transicion';
-      document.body.dataset.discipline = destinoSlug;
-
-      window.history.replaceState(null, '', conBase(`#${destinoSlug}`));
-      fijarHover(null);
-
-      // Giro medido de Aikawa
-      if (dir === 'next') {
-        angleDegrees += 72;
-      } else {
-        angleDegrees -= 72;
-      }
-
-      sceneManager.rotateN2ToAngle(angleDegrees, () => {
-        actualizarControlUI(disciplinaActiva);
-        // El clip del outfit (2,1–2,6 s) dura más que el giro (0,8 s): si todavía suena, se deja
-        // terminar. Fijar el reposo aquí lo pausaba y lo saltaba a su último cuadro, que de todos
-        // modos es el reposo (autor, 2026-10-03).
-        const clipSonando = videoElement && !videoElement.paused && !videoElement.ended && !videoElement.error;
-        if (!clipSonando) {
-          fijarVideoReposo(disciplinaActiva);
-        } else {
-          // El poster sigue a la disciplina activa, como cuando aquí se fijaba el reposo.
-          const meta = metaMap.get(disciplinaActiva);
-          if (meta?.posterSrc) videoElement.poster = meta.posterSrc;
-        }
-        raiz.dataset.n2Estado = 'reposo';
-        const nav = obtenerNavegacion();
-        nav.completeTransition();
-        revisarHover(document.elementFromPoint(punteroX, punteroY));
-      });
-
-      // Reproducción del clip de video correspondiente al paso
+    const reproducirCambioDisciplina = (
+      desdeSlug: DisciplineSlug,
+      destinoSlug: DisciplineSlug,
+      dir: 'next' | 'prev',
+      alSincronizar?: () => void
+    ) => {
       const pasoKey = `${desdeSlug}->${destinoSlug}`;
       let clipApropiado: string | null = null;
 
@@ -999,6 +1321,10 @@ const primeraDisciplina = metadatosDisciplinas[0];
         }
       }
 
+      if (clipApropiado && raiz.dataset.modoN2 === 'vertical') {
+        clipApropiado = clipApropiado.replace(/\.mp4$/, '-vertical.mp4');
+      }
+
       let sincronizado = false;
       const sincronizar = () => {
         if (sincronizado) return;
@@ -1007,10 +1333,15 @@ const primeraDisciplina = metadatosDisciplinas[0];
         nav.completeTransition();
         nav.transition({ type: 'CYCLE_DISCIPLINE', direction: dir, targetDiscipline: destinoSlug });
         document.body.dataset.discipline = destinoSlug;
+        alSincronizar?.();
       };
 
       if (videoElement && clipApropiado) {
+        // Se comprueba antes de cambiar el src, con el cuadro viejo todavía en el video
+        const copiarColor = copiaPosible();
         const congelado = congelarCuadro();
+        const copiaMia = copiarColor ? reclamarFondoParaCopia() : -1;
+        if (!copiarColor) soltarCopiaColor();
         videoElement.pause();
         videoElement.muted = true;
         videoElement.defaultMuted = true;
@@ -1021,16 +1352,70 @@ const primeraDisciplina = metadatosDisciplinas[0];
         const playPromise = videoElement.play();
         if (playPromise) {
           playPromise.catch(() => {
+            // El navegador no dejó arrancar el clip: la copia no tiene qué seguir y la página queda en el color asentado
+            if (copiarColor && copiaMia === copiaNumero) terminarCopiaColor();
             sincronizar();
           });
         }
         setTimeout(sincronizar, 400);
+        if (copiarColor) iniciarCopiaColor();
       } else {
         sincronizar();
         if (videoElement) {
           fijarVideoReposo(destinoSlug);
         }
       }
+    };
+
+    const cambiarADisciplina = (destinoSlug: DisciplineSlug, dir: 'next' | 'prev') => {
+      if (destinoSlug === disciplinaActiva) return;
+
+      const desdeSlug = disciplinaActiva;
+      disciplinaActiva = destinoSlug;
+      raiz.dataset.n2Estado = 'transicion';
+      document.body.dataset.discipline = destinoSlug;
+
+      window.history.replaceState(null, '', conBase(`#${destinoSlug}`));
+      fijarHover(null);
+
+      // Giro medido de Aikawa
+      if (dir === 'next') {
+        angleDegrees += 72;
+      } else {
+        angleDegrees -= 72;
+      }
+
+      // La transición que abrió `sincronizar` se cierra cuando ya pasaron las dos cosas: el giro (o el dedo que lo
+      // interrumpe: `iniciarGiroDedoN2` corre este mismo cierre) y la sincronización del clip. Normalmente el clip
+      // arranca antes de 400 ms y el giro termina a los 800, pero si el dedo corta el giro antes, el cierre espera al clip.
+      let giroAsentado = false;
+      let clipSincronizado = false;
+      const cerrarSiListo = () => {
+        if (giroAsentado && clipSincronizado) cerrarTransicionN2();
+      };
+
+      sceneManager.rotateN2ToAngle(angleDegrees, () => {
+        actualizarControlUI(disciplinaActiva);
+        // El clip del outfit (2,1–2,6 s) dura más que el giro (0,8 s): si todavía suena, se deja
+        // terminar. Fijar el reposo aquí lo pausaba y lo saltaba a su último cuadro, que de todos
+        // modos es el reposo (autor, 2026-10-03).
+        const clipSonando = videoElement && !videoElement.paused && !videoElement.ended && !videoElement.error;
+        if (!clipSonando) {
+          fijarVideoReposo(disciplinaActiva);
+        } else {
+          // El poster sigue a la disciplina activa, como cuando aquí se fijaba el reposo.
+          fijarPoster(disciplinaActiva);
+        }
+        raiz.dataset.n2Estado = 'reposo';
+        giroAsentado = true;
+        cerrarSiListo();
+        revisarHover(document.elementFromPoint(punteroX, punteroY));
+      });
+
+      reproducirCambioDisciplina(desdeSlug, destinoSlug, dir, () => {
+        clipSincronizado = true;
+        cerrarSiListo();
+      });
     };
 
     const irSiguiente = () => {
@@ -1045,9 +1430,12 @@ const primeraDisciplina = metadatosDisciplinas[0];
       cambiarADisciplina(ORDERED_SLUGS[anteriorIdx], 'prev');
     };
 
-    // Inicializar estado del menú y cuadro de video en reposo
+    // Inicializar modo, estado del menú y cuadro de video en reposo
+    actualizarModoN2();
     actualizarControlUI(disciplinaActiva);
     fijarVideoReposo(disciplinaActiva);
+    window.addEventListener('resize', actualizarModoN2, { passive: true, signal });
+    window.addEventListener('orientationchange', actualizarModoN2, { passive: true, signal });
 
     // ---- Hover sobre las tarjetas y la pastilla que sigue al cursor (Aikawa, pulido del 2026-10-03) ----
     const pastilla = raiz.querySelector<HTMLElement>('[data-n2-pastilla]');
@@ -1251,10 +1639,11 @@ const primeraDisciplina = metadatosDisciplinas[0];
       { passive: false, signal }
     );
 
-    // Arrastre horizontal y clic sobre el cilindro WebGL
+    // Arrastre horizontal y clic sobre el cilindro WebGL (solo ratón/pen; táctil usa K4–K6 abajo)
     window.addEventListener(
       'pointerdown',
       (e) => {
+        if (e.pointerType === 'touch') return;
         if (document.body.dataset.currentLevel !== 'N2') return;
         const target = e.target as HTMLElement | null;
         if (target && target.closest('button, a, input, textarea, select')) return;
@@ -1274,7 +1663,7 @@ const primeraDisciplina = metadatosDisciplinas[0];
     window.addEventListener(
       'pointermove',
       (e) => {
-        if (!isDragging) return;
+        if (e.pointerType === 'touch' || !isDragging) return;
         pointerMoved += Math.abs(e.movementX || e.clientX - pointerStartX);
       },
       { signal }
@@ -1283,6 +1672,7 @@ const primeraDisciplina = metadatosDisciplinas[0];
     window.addEventListener(
       'pointerup',
       (e) => {
+        if (e.pointerType === 'touch') return;
         if (cintaAgarrada) {
           cintaAgarrada = false;
           sceneManager.soltarCintaN2();
@@ -1315,6 +1705,150 @@ const primeraDisciplina = metadatosDisciplinas[0];
       },
       { signal }
     );
+
+    // ---- Giro con el dedo (K4–K6, N2_DEDO): seguimiento 1,28×, sin inercia ni salto por velocidad ----
+    let touchActive = false;
+    // El eje se fija al pasar el umbral: en horizontal es un giro; en vertical el N2 no hace nada (lo de hoy)
+    let touchEje: 'pendiente' | 'horizontal' | 'vertical' = 'pendiente';
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchLastX = 0;
+    let touchLastY = 0;
+    let touchStartAngle = 0;
+    // El clic sintético que el navegador genera al soltar un toque se come, pero solo ese: la bandera vence en poco
+    // tiempo y se anula en el siguiente toque o puntero. Tras un arrastre el navegador no genera clic, y sin esto la
+    // bandera se comía el siguiente clic de cualquier control, también el Enter del teclado (T41 · E2).
+    let bloqueoClicHasta = 0;
+    const bloquearClicSintetico = () => {
+      bloqueoClicHasta = performance.now() + N2_CLIC_SINTETICO_MS;
+    };
+    const liberarClic = () => {
+      bloqueoClicHasta = 0;
+    };
+
+    window.addEventListener(
+      'click',
+      (e) => {
+        if (bloqueoClicHasta === 0) return;
+        const vigente = performance.now() < bloqueoClicHasta;
+        bloqueoClicHasta = 0;
+        if (!vigente) return;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      { capture: true, signal }
+    );
+    window.addEventListener('pointerdown', liberarClic, { capture: true, passive: true, signal });
+
+    window.addEventListener(
+      'touchstart',
+      (e) => {
+        liberarClic();
+        if (document.body.dataset.currentLevel !== 'N2' || isExiting) return;
+        const target = e.target as HTMLElement | null;
+        if (target && target.closest('button, a, input, textarea, select, [data-n2-control], [data-n2-hud]')) return;
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        touchActive = true;
+        touchEje = 'pendiente';
+        touchStartX = t.clientX;
+        touchStartY = t.clientY;
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+      },
+      { passive: true, signal }
+    );
+
+    window.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!touchActive || e.touches.length === 0) return;
+        const t = e.touches[0];
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+        const dx = t.clientX - touchStartX;
+        const dy = t.clientY - touchStartY;
+
+        if (touchEje === 'pendiente') {
+          if (Math.abs(dy) > N2_DEDO.umbralPx && Math.abs(dy) >= Math.abs(dx)) {
+            touchEje = 'vertical';
+          } else if (Math.abs(dx) > N2_DEDO.umbralPx && Math.abs(dx) > Math.abs(dy)) {
+            touchEje = 'horizontal';
+            sceneManager.iniciarGiroDedoN2();
+            touchStartAngle = sceneManager.getN2CurrentAngle();
+            raiz.dataset.n2Estado = 'transicion';
+          }
+        }
+        // Un deslizamiento vertical sigue haciendo lo de hoy: ni giro ni preventDefault
+        if (touchEje === 'vertical') return;
+        // Solo se previene el scroll cuando el gesto es (o va siendo) horizontal
+        if (touchEje === 'horizontal' || (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 4)) {
+          if (e.cancelable) e.preventDefault();
+        }
+        if (touchEje !== 'horizontal') return;
+
+        const siluetaAncho = sceneManager.getCylinderBox().ancho || window.innerWidth * 0.88;
+        const deltaDeg = ((N2_DEDO.factor * -dx) / (siluetaAncho / 2)) * (180 / Math.PI);
+        sceneManager.moverGiroDedoN2(touchStartAngle + deltaDeg);
+      },
+      { passive: false, signal }
+    );
+
+    const finalizarToque = () => {
+      if (!touchActive) return;
+      touchActive = false;
+
+      if (touchEje === 'vertical') return;
+      if (touchEje === 'pendiente') {
+        // Un toque es bajo 12 px en x y en y; más que eso sin eje claro no es toque ni giro
+        if (Math.abs(touchLastX - touchStartX) > N2_DEDO.umbralPx || Math.abs(touchLastY - touchStartY) > N2_DEDO.umbralPx) return;
+        // La de frente entra, una de los lados gira hacia ella
+        bloquearClicSintetico();
+        const slug = sceneManager.tarjetaBajo(touchLastX, touchLastY);
+        if (slug && (ORDERED_SLUGS as readonly string[]).includes(slug)) {
+          if (slug === disciplinaActiva) {
+            if (!metaMap.get(slug)?.tieneMundo) sceneManager.golpearCintaN2(slug, touchLastX, touchLastY);
+            entrarANivel3();
+            return;
+          } else {
+            const pasos =
+              (ORDERED_SLUGS.indexOf(slug as DisciplineSlug) -
+                ORDERED_SLUGS.indexOf(disciplinaActiva) +
+                ORDERED_SLUGS.length) %
+              ORDERED_SLUGS.length;
+            cambiarADisciplina(slug as DisciplineSlug, pasos <= ORDERED_SLUGS.length / 2 ? 'next' : 'prev');
+            return;
+          }
+        }
+        // Un toque fuera de las tarjetas no empezó ningún giro: no hay nada que soltar
+        return;
+      }
+
+      bloquearClicSintetico();
+      sceneManager.soltarGiroDedoN2((targetSnap) => {
+        angleDegrees = targetSnap;
+        const idx = ((Math.round(targetSnap / 72) % ORDERED_SLUGS.length) + ORDERED_SLUGS.length) % ORDERED_SLUGS.length;
+        const nuevaDisciplina = ORDERED_SLUGS[idx];
+        if (nuevaDisciplina !== disciplinaActiva) {
+          const desdeSlug = disciplinaActiva;
+          const dir: 'next' | 'prev' = targetSnap >= touchStartAngle ? 'next' : 'prev';
+          disciplinaActiva = nuevaDisciplina;
+          document.body.dataset.discipline = nuevaDisciplina;
+          window.history.replaceState(null, '', conBase(`#${nuevaDisciplina}`));
+          // Primero el clip, que reclama el fondo para la copia del color (T41 · E1); si no, `actualizarControlUI` lo
+          // pondría de golpe en el color nuevo con el clip todavía en el viejo.
+          // El giro ya terminó cuando el dedo asienta la cara: la transición se cierra al sincronizar el clip
+          reproducirCambioDisciplina(desdeSlug, nuevaDisciplina, dir, cerrarTransicionN2);
+          actualizarControlUI(nuevaDisciplina);
+        }
+        // El poster sigue a la disciplina asentada, también cuando el dedo devuelve el cilindro después de una flecha (T41 · E3)
+        fijarPoster(disciplinaActiva);
+        raiz.dataset.n2Estado = 'reposo';
+      });
+    };
+
+    window.addEventListener('touchend', finalizarToque, { signal });
+    window.addEventListener('touchcancel', finalizarToque, { signal });
 
     window.addEventListener(
       'hashchange',

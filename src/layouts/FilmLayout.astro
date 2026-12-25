@@ -2,8 +2,19 @@
 import { ClientRouter } from 'astro:transitions';
 import { conBase } from '@/lib/rutas';
 import {
+  N2_TITULAR_LETRA_VW,
+  N2_TITULAR_SUBIDA_EM,
+  N2_VIDEO_VERTICAL_DIFUMINADO,
+} from '@/lib/n2/config';
+import {
   LETRA_CAMPO_PX,
   LETRA_MIN_PX,
+  N2_BARRA_FILA,
+  N2_TITULAR_ANCHO_VERTICAL,
+  N2_TITULAR_ARRIBA,
+  N2_VIDEO_ACOSTADO_CORRIDO,
+  N2_VIDEO_ULTRAANCHO_PROPORCION,
+  N2_VIDEO_VERTICAL,
   PISO_PX,
   REM_LANDBERG_MIN_PX,
   REM_LANDBERG_REF_PX,
@@ -43,7 +54,16 @@ const unidadCss = (alto: string) =>
 const estiloUnidad = [
   `:root{--u:${unidadCss('100vh')};--uvw:calc(var(--u) * ${UNIDAD_REF.ancho / 100});--uvh:calc(var(--u) * ${UNIDAD_REF.alto / 100});`,
   `--rem-landberg:max(${REM_LANDBERG_MIN_PX}px, calc(var(--u) * ${REM_LANDBERG_REF_PX}));`,
-  `--toque:${TOQUE_RATON_PX}px;--letra-min:${LETRA_MIN_PX}px;--letra-campo:${LETRA_CAMPO_PX}px}`,
+  `--toque:${TOQUE_RATON_PX}px;--letra-min:${LETRA_MIN_PX}px;--letra-campo:${LETRA_CAMPO_PX}px;`,
+  `--n2-video-abajo:${N2_BARRA_FILA.abajo + N2_VIDEO_VERTICAL.sobreBarra}px;--n2-video-alto:${N2_VIDEO_VERTICAL.alto * 100}%;`,
+  `--n2-video-corrido:${N2_VIDEO_ACOSTADO_CORRIDO * 100}vw;--n2-video-ultraancho:${N2_VIDEO_ULTRAANCHO_PROPORCION};`,
+  `--n2-titular-arriba-celular:${N2_TITULAR_ARRIBA.celular};--n2-titular-arriba-tablet:${N2_TITULAR_ARRIBA.tablet};`,
+  `--n2-titular-ancho:${N2_TITULAR_ANCHO_VERTICAL * 100}vw;--n2-titular-letra:${N2_TITULAR_LETRA_VW}vw;--n2-titular-subida:${N2_TITULAR_SUBIDA_EM}em;`,
+  `--n2-barra-miniatura:${N2_BARRA_FILA.miniatura}px;--n2-barra-flecha:${N2_BARRA_FILA.flecha}px;--n2-barra-letra:${N2_BARRA_FILA.letra}px;`,
+  `--n2-barra-relleno-v:${N2_BARRA_FILA.rellenoV}px;--n2-barra-relleno-izq:${N2_BARRA_FILA.rellenoIzq}px;--n2-barra-relleno-der:${N2_BARRA_FILA.rellenoDer}px;`,
+  `--n2-barra-separacion:${N2_BARRA_FILA.separacion}px;--n2-barra-abajo:${N2_BARRA_FILA.abajo}px;`,
+  `--n2-video-borde-0:${N2_VIDEO_VERTICAL_DIFUMINADO.transparenteHasta * 100}%;--n2-video-borde-1:${N2_VIDEO_VERTICAL_DIFUMINADO.opacoDesde * 100}%;`,
+  `--n2-video-borde-2:${N2_VIDEO_VERTICAL_DIFUMINADO.opacoHasta * 100}%;--n2-video-borde-3:${N2_VIDEO_VERTICAL_DIFUMINADO.transparenteDesde * 100}%}`,
   `@supports (height:100dvh){:root{--u:${unidadCss('100dvh')}}}`,
   `@media (any-pointer:coarse){:root{--toque:${TOQUE_TACTIL_PX}px}}`,
 ].join('');
@@ -276,6 +296,48 @@ const scriptPiso = `(function () {
         height: 100%;
         object-fit: cover;
         pointer-events: none;
+      }
+
+      /* T41: video del N2 según el modo (vertical 3:4 sobre la barra, acostado entero corrido, ultraancho 21:9 centrado) */
+      body[data-modo-n2="vertical"] .n2-transition-video {
+        inset: auto auto calc(var(--n2-video-abajo) * var(--n2-k, 1)) 50%;
+        transform: translateX(-50%);
+        height: var(--n2-video-alto);
+        width: auto;
+        aspect-ratio: 3 / 4;
+        object-fit: contain;
+        object-position: 50% 50%;
+        /* Los lados de la caja se desvanecen hacia el fondo: la pierna del reposo de «3D» no se corta con una recta
+           (autor, 2026-12-03, E3). Cortes en N2_VIDEO_VERTICAL_DIFUMINADO (lib/n2/config.ts). */
+        -webkit-mask-image: linear-gradient(
+          to right,
+          transparent var(--n2-video-borde-0),
+          black var(--n2-video-borde-1),
+          black var(--n2-video-borde-2),
+          transparent var(--n2-video-borde-3)
+        );
+        mask-image: linear-gradient(
+          to right,
+          transparent var(--n2-video-borde-0),
+          black var(--n2-video-borde-1),
+          black var(--n2-video-borde-2),
+          transparent var(--n2-video-borde-3)
+        );
+      }
+
+      body[data-modo-n2="acostado"] .n2-transition-video {
+        object-fit: contain;
+        object-position: 50% 50%;
+        transform: translateX(var(--n2-video-corrido));
+      }
+
+      body[data-modo-n2="ultraancho"] .n2-transition-video {
+        inset: 0 auto 0 50%;
+        transform: translateX(-50%);
+        height: 100%;
+        width: auto;
+        aspect-ratio: var(--n2-video-ultraancho);
+        object-fit: cover;
       }
 
       body:not([data-current-level="N2"]) #transition-video-layer {

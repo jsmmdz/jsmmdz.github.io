@@ -46,8 +46,6 @@ import { dibujarFuentes, dibujarTextoCristal, fuentesDelTextoListas, type RectTe
 
 // Muestras de los render targets (D4: el antialias de Landberg, como el N3)
 const MUESTRAS = 4;
-// Esquina de la tarjeta de la cinta (2 rem)
-const ESQUINA_REM = 2;
 // Toda espera tiene salida: una imagen que no carga, o un shader que no compila a tiempo, no frenan el caso
 const TIEMPO_MAX_CARGA_MS = 6000;
 const TIEMPO_MAX_PRECALENTAR_MS = 4000;
@@ -271,7 +269,10 @@ interface Regreso {
   p: number;
   /** Foto que se veía al empezar (índice de imagen; se funde con la portada, la imagen 0). */
   desde: number;
-  remPx: number;
+  /** La esquina de la tarjeta donde aterriza (px). */
+  esquinaPx: number;
+  /** Aterriza en la columna del N3 (vertical): la tarjeta va plana, sin la forma ni la luz de la cinta. */
+  columna: boolean;
 }
 
 const esperar = (ms: number) => new Promise<void>((listo) => window.setTimeout(listo, ms));
@@ -1210,9 +1211,11 @@ export class MundoN4 {
     });
     const ajustarMaterial = (m: typeof u, r: RectPlano) => {
       m.u_planeAspect.value = r.width / r.height;
-      m.u_corner.value = regreso ? (ESQUINA_REM * regreso.remPx * p) / r.height : 0;
-      m.u_sheetP.value = p;
-      m.u_shade.value = p;
+      m.u_corner.value = regreso ? (regreso.esquinaPx * p) / r.height : 0;
+      // En la cinta la foto toma su forma y su luz; en la columna la tarjeta es plana (T40), así que no las toma
+      const cinta = regreso?.columna ? 0 : p;
+      m.u_sheetP.value = cinta;
+      m.u_shade.value = cinta;
       m.u_scrim.value = p;
       m.u_mezcla.value = 0;
       m.u_raton.value.set(e.reducido ? 0 : e.raton.x, e.reducido ? 0 : e.raton.y);
@@ -1652,11 +1655,14 @@ export class MundoN4 {
     };
   }
 
-  /** Empieza el regreso: la pieza vuela desde su caja hasta `destino` (la tarjeta en la cinta). */
-  prepararRegreso(destino: RectPlano, remPx: number): void {
+  /**
+   * Empieza el regreso: la pieza vuela desde su caja hasta `destino` (la tarjeta en la cinta o, si `columna`, en la
+   * columna del N3), con la esquina de esa tarjeta (`esquinaPx`).
+   */
+  prepararRegreso(destino: RectPlano, esquinaPx: number, columna: boolean): void {
     const e = this.ultimoEstado;
     const visible = e ? (e.mezcla >= 0.5 ? e.medio + 1 : e.medio) : -1;
-    this.regreso = { origen: this.rectDe(visible + 1), destino, p: 0, desde: visible + 1, remPx };
+    this.regreso = { origen: this.rectDe(visible + 1), destino, p: 0, desde: visible + 1, esquinaPx, columna };
     this.sucio = true;
   }
 

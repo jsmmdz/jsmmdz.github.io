@@ -21,12 +21,19 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import { tomarRegreso } from '@/lib/navigation/vuelo';
 import type { CasoN4 } from '@/lib/n4/caso';
+import { N2_CAMARA_DISTANCIA, N2_CILINDRO_RADIO, N2_MAYUSCULA_SOBRE_ANCHO } from '@/lib/n2/config';
+import { N2_CILINDRO_MONTA, N2_DEDO, N2_TABLET_DESDE, N2_TITULAR_ARRIBA, modoN2 } from '@/lib/unidad';
 import type { N2TarjetasManager, UniformesRaton } from './n2-tarjetas';
 import { ajustarCamaraN2 } from './n2/camara-unidad';
 import { FluidoN2 } from './n2/fluido';
 import { TitularN2 } from './n2/titular';
 import type { ControladorN3, EntradaControlador } from './n3/controlador';
 import type { MundoN4 } from './n4/mundo';
+
+/** Cada cuántos grados se muestrea el borde de una tapa del cilindro para hallar su silueta. */
+const PASO_SILUETA_GRADOS = 15;
+/** Cuánto se sube la tapa (unidades de la escena) para medir cuántos píxeles baja el borde alto. */
+const PASO_ALINEAR_UNIDADES = 0.01;
 
 // La inclinación con el ratón de Aikawa (rad) y cuánto tarda en seguirlo: 1 − e^(−3,2·dt)
 const INCLINACION = { x: 0.075, y: 0.15, z: 0.035 };
@@ -78,6 +85,16 @@ export class ThreeSceneManager {
   private n2AnimStartAngle: number = 0;
   private n2IsAnimating: boolean = false;
   private n2OnSettledCallback: (() => void) | null = null;
+  private n2TouchFollow: boolean = false;
+  private n2TouchReleased: boolean = false;
+  private n2SnapTimer: number | null = null;
+  private n2SnapAnim: {
+    inicio: number;
+    desde: number;
+    hasta: number;
+    duracion: number;
+    alTerminar?: () => void;
+  } | null = null;
   private n2RingToCylinderAnimating: boolean = false;
   private n2RingAnimStartTime: number = 0;
   private n2RingAnimDuration: number = 1600;
@@ -174,7 +191,7 @@ export class ThreeSceneManager {
       if (!this.n2Camera) {
         this.n2Camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
         ajustarCamaraN2(this.n2Camera, width, height);
-        this.n2Camera.position.set(0, 0.25, 4.4); // pulido: más cerca, el cilindro ocupa ≈ 40 % del alto como en aikawa-05
+        this.n2Camera.position.set(0, 0.25, N2_CAMARA_DISTANCIA); // pulido: más cerca, el cilindro ocupa ≈ 40 % del alto como en aikawa-05
         this.n2Camera.lookAt(0, 0.12, 0);
       }
 
@@ -386,8 +403,10 @@ export class ThreeSceneManager {
       this.n2CylinderGroup.rotation.y = -THREE.MathUtils.degToRad(this.n2CurrentAngle);
     }
     this.n2TarjetasManager?.ordenarProfundidad(this.n2CurrentAngle);
+    // Se escribe solo si el ángulo, redondeado como se publica, cambió: con el cilindro quieto no se toca el DOM
+    const angulo = this.n2CurrentAngle.toFixed(2);
     const actN2 = document.getElementById('act-n2');
-    if (actN2) actN2.dataset.angulo = this.n2CurrentAngle.toFixed(2);
+    if (actN2 && actN2.dataset.angulo !== angulo) actN2.dataset.angulo = angulo;
   }
 
   public updateCylinderBoundingBox(): void {
@@ -399,10 +418,54 @@ export class ThreeSceneManager {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
     ajustarCamaraN2(this.n2Camera, width, height);
+    // `lookAt` no actualiza la matriz inversa que usa `project`: hasta el primer cuadro dibujado vale la identidad, y la
+    // alineación del cilindro y `data-cilindro` se calculaban con una cámara que no era la que se dibuja (E2). Solo en
+    // vertical: en los demás modos `data-cilindro` no cambia (T27 mide con él y lo calibró con ese valor; ver la entrega)
+    if (modoN2(width, height) === 'vertical') this.n2Camera.updateMatrixWorld();
 
     const scaleY = this.n2CylinderGroup?.scale.y ?? 1;
-    const R = 1.3;
+    const R = N2_CILINDRO_RADIO;
     const H = 0.95 * scaleY;
+
+    // En vertical (T41), el cilindro se alinea para montar N2_CILINDRO_MONTA sobre el pie de «PORTAFOLIO»
+    if (this.n2CylinderGroup) {
+      if (modoN2(width, height) === 'vertical' && !this.n2RingToCylinderAnimating && scaleY > 0.99) {
+        const tablet = width >= N2_TABLET_DESDE;
+        const arribaFrac = tablet ? N2_TITULAR_ARRIBA.tablet : N2_TITULAR_ARRIBA.celular;
+        const montaFrac = tablet ? N2_CILINDRO_MONTA.tablet : N2_CILINDRO_MONTA.celular;
+        const mayusculaPx = N2_MAYUSCULA_SOBRE_ANCHO * width;
+        const targetTopPx = arribaFrac * height + (1 - montaFrac) * mayusculaPx;
+        let yC = this.n2CylinderGroup.position.y;
+        // Se alinea el borde más alto de la silueta, no el punto de arriba de adelante. El error de E2 no era qué borde
+        // queda más alto (medido con la cámara viva a 390 × 844, el de adelante, 308,5 px, queda sobre el de atrás,
+        // 352,9 px) sino la matriz de la cámara sin actualizar, que se arregla arriba con `updateMatrixWorld()`. El borde
+        // de la tapa es un círculo y se muestrea entero (360°) para no depender de cuál de sus puntos quede más alto.
+        const camara = this.n2Camera;
+        const bordeAltoPx = (yTapa: number): number => {
+          let masAlto = Infinity;
+          for (let a = 0; a < 360; a += PASO_SILUETA_GRADOS) {
+            const rad = (a * Math.PI) / 180;
+            this.tempVec.set(R * Math.sin(rad), yTapa, R * Math.cos(rad)).project(camara);
+            masAlto = Math.min(masAlto, (-this.tempVec.y * 0.5 + 0.5) * height);
+          }
+          return masAlto;
+        };
+        // Newton con la pendiente medida: el borde más alto está a otra profundidad que el de adelante, así que la
+        // equivalencia px/unidad no es la del frente
+        for (let iter = 0; iter < 5; iter++) {
+          const topPx = bordeAltoPx(yC + H / 2);
+          const errPx = targetTopPx - topPx;
+          if (Math.abs(errPx) < 0.5) break;
+          const pendiente = (bordeAltoPx(yC + H / 2 + PASO_ALINEAR_UNIDADES) - topPx) / PASO_ALINEAR_UNIDADES;
+          if (!Number.isFinite(pendiente) || pendiente === 0) break;
+          yC += errPx / pendiente;
+        }
+        this.n2CylinderGroup.position.y = yC;
+      } else if (width >= height && this.n2CylinderGroup.position.y !== 0.2) {
+        this.n2CylinderGroup.position.y = 0.2;
+      }
+    }
+
     const yCenter = this.n2CylinderGroup?.position.y ?? 0.2; // sigue la posición real del cilindro
     const yMin = yCenter - H / 2;
     const yMax = yCenter + H / 2;
@@ -411,9 +474,10 @@ export class ThreeSceneManager {
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    // Puntos extremos visibles frontales, con la inclinación del ratón (la matriz del grupo)
+    // Puntos extremos de la silueta entera (los dos semicírculos de cada tapa, no solo los de adelante), con la
+    // inclinación del ratón (la matriz del grupo)
     this.n2Group?.updateMatrixWorld(true);
-    for (let a = -90; a <= 90; a += 15) {
+    for (let a = -180; a < 180; a += PASO_SILUETA_GRADOS) {
       const rad = (a * Math.PI) / 180;
       const x = R * Math.sin(rad);
       const z = R * Math.cos(rad);
@@ -500,6 +564,7 @@ export class ThreeSceneManager {
 
   public rotateN2ToAngle(targetAngleDeg: number, onSettled?: () => void): void {
     if (!this.n2CylinderGroup) return;
+    this.cancelarGiroDedoN2();
     this.n2AnimStartAngle = this.n2CurrentAngle;
     this.n2TargetAngle = targetAngleDeg;
     this.n2AnimStartTime = performance.now();
@@ -507,6 +572,76 @@ export class ThreeSceneManager {
     this.n2OnSettledCallback = onSettled || null;
     this.resume();
     this.requestRender(90);
+  }
+
+  private cancelarGiroDedoN2(): void {
+    if (this.n2SnapTimer !== null) {
+      window.clearTimeout(this.n2SnapTimer);
+      this.n2SnapTimer = null;
+    }
+    this.n2SnapAnim = null;
+    this.n2TouchFollow = false;
+    this.n2TouchReleased = false;
+  }
+
+  /**
+   * Inicia el seguimiento continuo del dedo (K4): detiene animaciones previas y fija target = actual.
+   * Si interrumpe un giro de flecha o de tarjeta (`rotateN2ToAngle`), ese giro cierra lo que abrió: se corre su
+   * callback en vez de tirarlo, porque es el único que deja la barra, el video y el candado de la navegación en la
+   * disciplina donde queda el cilindro (E1). Se corre al final, con el estado del dedo ya puesto.
+   */
+  public iniciarGiroDedoN2(): void {
+    this.cancelarGiroDedoN2();
+    const cierreDelGiroInterrumpido = this.n2OnSettledCallback;
+    this.n2IsAnimating = false;
+    this.n2OnSettledCallback = null;
+    this.n2TargetAngle = this.n2CurrentAngle;
+    this.n2TouchFollow = true;
+    this.n2TouchReleased = false;
+    this.resume();
+    cierreDelGiroInterrumpido?.();
+  }
+
+  /** Actualiza el ángulo objetivo mientras el dedo se mueve en horizontal. */
+  public moverGiroDedoN2(targetAngleDeg: number): void {
+    this.n2TargetAngle = targetAngleDeg;
+    this.n2TouchFollow = true;
+    this.n2TouchReleased = false;
+    this.resume();
+    this.requestRender(60);
+  }
+
+  /** Al soltar el dedo (K5): tras esperaMs (160 ms), ajusta a la cara más cercana en snapMs (500 ms, power2.out). */
+  public soltarGiroDedoN2(alAsentarse?: (targetAngleDeg: number) => void): void {
+    const targetSnap = Math.round(this.n2TargetAngle / 72) * 72;
+    this.n2TouchReleased = true;
+
+    if (this.reducido) {
+      this.cancelarGiroDedoN2();
+      this.n2CurrentAngle = targetSnap;
+      this.n2TargetAngle = targetSnap;
+      this.syncN2Angle();
+      this.updateCylinderBoundingBox();
+      this.requestRender(2);
+      alAsentarse?.(targetSnap);
+      return;
+    }
+
+    if (this.n2SnapTimer !== null) {
+      window.clearTimeout(this.n2SnapTimer);
+    }
+    this.n2SnapTimer = window.setTimeout(() => {
+      this.n2SnapTimer = null;
+      this.n2SnapAnim = {
+        inicio: performance.now(),
+        desde: this.n2TargetAngle,
+        hasta: targetSnap,
+        duracion: N2_DEDO.snapMs,
+        alTerminar: () => alAsentarse?.(targetSnap),
+      };
+      this.resume();
+      this.requestRender(90);
+    }, N2_DEDO.esperaMs);
   }
 
   public getN2CurrentAngle(): number {
@@ -608,6 +743,36 @@ export class ThreeSceneManager {
 
     if (this.n2IsActive) {
       this.actualizarRaton(dt);
+
+      if (this.n2SnapAnim) {
+        const elapsed = now - this.n2SnapAnim.inicio;
+        const p = Math.min(1, Math.max(0, elapsed / this.n2SnapAnim.duracion));
+        const ease = 1 - Math.pow(1 - p, 2); // power2.out
+        this.n2TargetAngle = this.n2SnapAnim.desde + (this.n2SnapAnim.hasta - this.n2SnapAnim.desde) * ease;
+        if (p >= 1) {
+          this.n2TargetAngle = this.n2SnapAnim.hasta;
+          const cb = this.n2SnapAnim.alTerminar;
+          this.n2SnapAnim = null;
+          cb?.();
+        }
+        this.needsRender = Math.max(this.needsRender, 15);
+      }
+
+      if (this.n2TouchFollow) {
+        const k = 1 - Math.exp(-N2_DEDO.seguimiento * dt);
+        this.n2CurrentAngle += (this.n2TargetAngle - this.n2CurrentAngle) * k;
+        const dif = Math.abs(this.n2TargetAngle - this.n2CurrentAngle);
+        if (dif < 0.02) {
+          this.n2CurrentAngle = this.n2TargetAngle;
+          if (this.n2TouchReleased && !this.n2SnapAnim && this.n2SnapTimer === null) {
+            this.n2TouchFollow = false;
+            this.updateCylinderBoundingBox();
+          }
+        } else {
+          this.needsRender = Math.max(this.needsRender, 2);
+        }
+        this.syncN2Angle();
+      }
 
       if (this.n2IsAnimating) {
         const elapsed = now - this.n2AnimStartTime;
@@ -834,6 +999,8 @@ export class ThreeSceneManager {
       this.resume();
       this.requestRender(60);
     } else {
+      // Un ajuste del dedo pendiente no debe reanudar el bucle con el N2 ya fuera de vista
+      this.cancelarGiroDedoN2();
       if (this.n2Group) this.n2Group.visible = false;
     }
   }
@@ -853,6 +1020,7 @@ export class ThreeSceneManager {
 
   public destroy(): void {
     this.isDisposed = true;
+    this.cancelarGiroDedoN2();
     this.detenerReloj();
     this.detachEvents();
     this.desmontarN3();

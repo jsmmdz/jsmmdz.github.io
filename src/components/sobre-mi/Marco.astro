@@ -1,7 +1,7 @@
 ---
 /**
  * El marco de la sección (T45, K7): los dos rieles laterales con sus cruces y su rótulo vertical en español, que
- * cambia según el bloque que más se ve, y el interruptor Día / Noche en el riel izquierdo (en celular, al pie).
+ * cambia según el bloque que más se ve, y el interruptor Día / Noche en el riel izquierdo (en celular, bajo la cruz de abajo).
  * Arriba sigue el menú del sitio: no hay el encabezado de Tonami (decisión del autor, 2026-10-14). Los rieles son
  * fijos y solo se ven con el nivel en `SM`.
  */
@@ -197,6 +197,8 @@ const inicial = d.rieles.portada;
   .sm-interruptor[data-sm-cede="true"] {
     opacity: 0;
     pointer-events: none;
+    /* Se va de una vez: con el fundido, su dibujo quedaba tenue bajo el texto que llegaba (H17). Vuelve con fundido. */
+    transition: none;
   }
 
   .sm-interruptor[data-sm-cede="true"]:focus-visible {
@@ -228,7 +230,7 @@ const inicial = d.rieles.portada;
     background-color: currentColor;
   }
 
-  /* Al pie del riel en celular, con el rótulo un poco más arriba. */
+  /* Celular: el riel más angosto y el interruptor en su parte baja. */
   @media (max-width: 767px), (max-aspect-ratio: 1/1) {
     .sm-riel {
       width: calc(24 * var(--sm-p));
@@ -252,7 +254,8 @@ const inicial = d.rieles.portada;
 
     /* A 390 el contenido llega a 16-20 px del borde y el área de toque del interruptor (T39: 44 px) mide 46: al pie
        tapaba a «Anterior» y al campo «Nombre». Va en la parte baja del riel, bajo el rótulo y la cruz, donde la
-       historia no tiene controles a la izquierda; en el contacto cede el paso (arriba). El dibujo cabe en el riel
+       historia no tiene controles a la izquierda (H16, autor 2026-11-01); en el contacto la columna empieza a 48 px y
+       lo deja libre (H15, `Contacto.astro`). El dibujo cabe en el riel
        (x 2-16 a 390): cada marca va bajo su palabra y no al lado, para no tocar el texto que arranca en x 20 (H13). */
     .sm-interruptor {
       left: calc(2 * var(--sm-p));
